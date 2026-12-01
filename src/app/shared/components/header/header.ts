@@ -10,12 +10,12 @@ import { AuthService } from '../../../core/services/auth.service';
 import { BRAND_NAME, DEFAULT_LOGO_URL } from '../../../core/config/brand';
 import { FirebaseService } from '../../../core/firebase/firebase.service';
 import { UserRepository } from '../../../core/repositories/user.repository';
-import { SessionUser } from '../../../core/models/user';
+import { AppUser, SessionUser } from '../../../core/models/user';
 import { resolveLogoUrl } from '../../../core/utils/logo-utils';
 import { ProfileDialog } from '../profile-dialog/profile-dialog';
 import { PatientProfile } from '../patient-profile/patient-profile';
 import { NotificationBell } from '../notification-bell/notification-bell';
-import { from, filter, map, switchMap, catchError, of, startWith } from 'rxjs';
+import { from, filter, map, switchMap, catchError, of, startWith, Observable } from 'rxjs';
 
 @Component({
   selector: 'app-header',
@@ -88,9 +88,14 @@ export class Header {
     { initialValue: '/login' },
   );
 
-  protected logoUrl = toSignal(
+  private readonly failedLogoUrl = signal<string | null>(null);
+  private readonly resolvedLogoUrl = toSignal(
     this.authService.session$.pipe(
-      switchMap((session) => from(this.resolveHeaderLogo(session)).pipe(
+      switchMap((session) => this.watchLogoOwner(session).pipe(
+        switchMap((owner) => {
+          const path = owner?.printSettings?.usePreloadedLogo === false ? owner.logoPath : '';
+          return path ? from(this.resolveSessionLogo(path)) : of(this.defaultLogo);
+        }),
         catchError(() => of(this.defaultLogo)),
         startWith(this.defaultLogo),
       ))
@@ -98,27 +103,28 @@ export class Header {
     { initialValue: this.defaultLogo }
   );
 
-  /** P33: Asistente/Paciente heredan el logo del Doctor propietario. */
-  private async resolveHeaderLogo(session: SessionUser): Promise<string> {
-    const logoPath = await this.ownerLogoPath(session);
-    return logoPath ? this.resolveSessionLogo(logoPath) : this.defaultLogo;
+  protected readonly logoUrl = computed(() => {
+    const url = this.resolvedLogoUrl();
+    return url === this.failedLogoUrl() ? this.defaultLogo : url;
+  });
+
+  protected onLogoError(): void {
+    this.failedLogoUrl.set(this.resolvedLogoUrl());
   }
 
-  private async ownerLogoPath(session: SessionUser): Promise<string> {
-    if (!session) return '';
+  /** P33: Asistente/Paciente heredan el logo del Doctor propietario. */
+  private watchLogoOwner(session: SessionUser): Observable<AppUser | null> {
+    if (!session) return of(null);
     if (session.type === 'doctor') {
       const user = session.user;
-      if (user.role === 'doctor') return user.logoPath ?? '';
+      if (user.role === 'doctor') return of(user);
       if (user.role === 'assistant' && user.createdBy) {
-        const owner = await this.userRepo.getUser(user.createdBy);
-        return owner?.logoPath ?? '';
+        return this.userRepo.watchUser(user.createdBy);
       }
-      return '';
+      return of(null);
     }
     const doctorId = session.patient.doctorId;
-    if (!doctorId) return '';
-    const owner = await this.userRepo.getUser(doctorId);
-    return owner?.logoPath ?? '';
+    return doctorId ? this.userRepo.watchUser(doctorId) : of(null);
   }
 
   private async resolveSessionLogo(logoPath: string): Promise<string> {

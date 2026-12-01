@@ -2,7 +2,7 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { NoopAnimationsModule } from '@angular/platform-browser/animations';
 import { MatDialog } from '@angular/material/dialog';
 import { signal } from '@angular/core';
-import { BehaviorSubject, of } from 'rxjs';
+import { BehaviorSubject, defer, of } from 'rxjs';
 import { provideRouter, Router } from '@angular/router';
 import { Header } from './header';
 import { AuthService } from '../../../core/services/auth.service';
@@ -42,7 +42,7 @@ describe('Header', () => {
         { provide: BRAND_NAME, useValue: 'Lilcare' },
         { provide: DEFAULT_LOGO_URL, useValue: '/images/Logo.jpg' },
         { provide: FirebaseService, useValue: { storage: {} } },
-        { provide: UserRepository, useValue: { getUser: vi.fn().mockResolvedValue(null) } },
+        { provide: UserRepository, useValue: { getUser: vi.fn().mockResolvedValue(null), watchUser: vi.fn((uid: string) => defer(() => TestBed.inject(UserRepository).getUser(uid))) } },
       ],
     }).compileComponents();
 
@@ -96,7 +96,7 @@ describe('Header', () => {
     fixture.detectChanges();
     sessionSubject.next({
       type: 'doctor',
-      user: { uid: 'd1', role: 'doctor', logoPath: 'https://example.com/new-logo.png' },
+      user: { uid: 'd1', role: 'doctor', printSettings: { usePreloadedLogo: false }, logoPath: 'https://example.com/new-logo.png' },
     });
     await vi.waitFor(() => {
       fixture.detectChanges();
@@ -110,7 +110,7 @@ describe('Header', () => {
     ['patient', { type: 'patient', patient: { id: 'p1', doctorId: 'd1' } }],
   ])('inherits the owning doctor logo for %s (P33)', async (_role, session) => {
     const userRepo = TestBed.inject(UserRepository) as any;
-    userRepo.getUser.mockResolvedValue({ uid: 'd1', logoPath: 'https://example.com/doctor-logo.png' });
+    userRepo.getUser.mockResolvedValue({ uid: 'd1', printSettings: { usePreloadedLogo: false }, logoPath: 'https://example.com/doctor-logo.png' });
     sessionSubject.next(session);
     await vi.waitFor(() => {
       fixture.detectChanges();
@@ -118,6 +118,38 @@ describe('Header', () => {
       expect(logo.src).toContain('https://example.com/doctor-logo.png');
     });
     expect(userRepo.getUser).toHaveBeenCalledWith('d1');
+  });
+
+  it.each(['doctor', 'assistant', 'patient'])('respects logo preferences and owner updates for %s', async (role) => {
+    const owner = new BehaviorSubject<any>({ uid: 'd1', role: 'doctor', logoPath: 'https://example.com/custom.png', printSettings: { usePreloadedLogo: false } });
+    const repository = TestBed.inject(UserRepository);
+    vi.mocked(repository.watchUser).mockReturnValue(owner.asObservable());
+    const publish = () => sessionSubject.next(role === 'doctor'
+      ? { type: 'doctor', user: owner.value }
+      : role === 'assistant'
+        ? { type: 'doctor', user: { uid: 'a1', role, createdBy: 'd1' } }
+        : { type: 'patient', patient: { id: 'p1', doctorId: 'd1' } });
+    publish();
+    await vi.waitFor(() => expect((component as any).logoUrl()).toContain('https://example.com/custom.png'));
+    for (const changes of [
+      { printSettings: { usePreloadedLogo: true } },
+      { printSettings: undefined },
+      { printSettings: { usePreloadedLogo: false }, logoPath: '' },
+    ]) {
+      owner.next({ ...owner.value, ...changes });
+      if (role === 'doctor') publish();
+      await vi.waitFor(() => expect((component as any).logoUrl()).toBe('/images/Logo.jpg'));
+    }
+    owner.next({ ...owner.value, logoPath: 'https://example.com/replacement.png' });
+    if (role === 'doctor') publish();
+    await vi.waitFor(() => expect((component as any).logoUrl()).toContain('https://example.com/replacement.png'));
+    fixture.detectChanges();
+    fixture.nativeElement.querySelector('.nav-logo').dispatchEvent(new Event('error'));
+    fixture.detectChanges();
+    expect((component as any).logoUrl()).toBe('/images/Logo.jpg');
+    sessionSubject.next(null);
+    owner.next({ ...owner.value, logoPath: 'https://example.com/other.png' });
+    await vi.waitFor(() => expect((component as any).logoUrl()).toBe('/images/Logo.jpg'));
   });
 
   it('opens the profile dialog when clicking the account button', () => {
@@ -142,7 +174,7 @@ describe('Header', () => {
       expect(repository.getUser).toHaveBeenCalledWith('d1');
       expect((component as any).logoUrl()).toBe('/images/Logo.jpg');
     });
-    vi.mocked(repository.getUser).mockResolvedValue({ uid: 'd2', role: 'doctor', logoPath: 'https://example.com/recovered.png' } as any);
+    vi.mocked(repository.getUser).mockResolvedValue({ uid: 'd2', role: 'doctor', printSettings: { usePreloadedLogo: false }, logoPath: 'https://example.com/recovered.png' } as any);
     sessionSubject.next({ type: 'patient', patient: { id: 'p2', doctorId: 'd2' } });
     await vi.waitFor(() => {
       fixture.detectChanges();

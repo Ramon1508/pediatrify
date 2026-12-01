@@ -1,6 +1,6 @@
 <mat-toolbar class="app-navbar">
   <a class="nav-center" [routerLink]="homeRoute()" aria-label="Ir al inicio">
-    <img [src]="logoUrl()" [alt]="logoAlt()" class="nav-logo" width="40" height="40" />
+    <img [src]="logoUrl()" (error)="onLogoError()" [alt]="logoAlt()" class="nav-logo" width="40" height="40" />
     <span class="nav-brand">{{ brandName() }}</span>
   </a>
 
