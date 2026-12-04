@@ -21,22 +21,34 @@
   min-width: 344px;
 }
 
-.alerts-wrapper.panel-alerts {
-  position: fixed;
-  right: 0;
-  left: auto;
-  bottom: 88px;
-  width: 736px;
+.alerts-wrapper.modal-alerts {
+  position: static;
+  width: 100%;
   max-width: 100%;
-  padding: 0 16px;
-  max-height: calc(100dvh - 120px);
+  min-width: 0;
+  box-sizing: border-box;
+  padding: 0;
+  pointer-events: auto;
+  max-height: 40dvh;
   overflow-y: auto;
-  scrollbar-width: thin;
-}
 
-.alerts-wrapper.panel-alerts .alert-box {
-  width: fit-content;
-  max-width: 100%;
+  &.has-alerts { padding: 0 24px 12px; }
+
+  .alert-box {
+    width: 100%;
+    min-width: 0;
+    max-width: none;
+    box-sizing: border-box;
+    padding: 10px 16px;
+    border-radius: 8px;
+    box-shadow: none;
+    color: #1d1b20;
+  }
+
+  .alert-content { letter-spacing: normal; }
+  .alert-title, .alert-message, .alert-close { color: #1d1b20; }
+  .alert-close { padding: 0; opacity: 1; }
+  .alert-close mat-icon { width: 16px; height: 16px; font-size: 16px; }
 }
 
 .alert-box {
@@ -135,12 +147,7 @@
     padding: 0 16px;
   }
 
-  .alerts-wrapper.panel-alerts {
-    width: 100%;
-    bottom: 80px;
-    padding: 0 16px;
-    max-height: calc(100dvh - 112px);
-  }
+  .alerts-wrapper.modal-alerts.has-alerts { padding: 0 16px 12px; }
 
   .alert-box {
     width: 100%;

@@ -52,6 +52,13 @@ describe('StaffInvitationService', () => {
   it.each(['', 'invalid', 'x'.repeat(42), 'x'.repeat(44), '../' + token])('malformed capability %s never calls backend', async value => {
     await expect(TestBed.inject(StaffInvitationService).inspect(value)).rejects.toThrow(); expect(callable).not.toHaveBeenCalled();
   });
+  it('forwards image bytes without accepting a caller-selected Storage path', async () => {
+    callable.mockResolvedValue({ data: { registered: true } });
+    await TestBed.inject(StaffInvitationService).complete(token, 'Synthetic123!', { ...profile,
+      logo: { contentType: 'image/png', base64: 'iVBORw0KGgo=', path: 'logos/foreign/logo.png' } } as any, 'op');
+    expect(callable).toHaveBeenCalledExactlyOnceWith({ token, password: 'Synthetic123!', operationId: 'op',
+      profile: { ...profile, logo: { contentType: 'image/png', base64: 'iVBORw0KGgo=' } } });
+  });
   it.each([{}, { ...summary, role: 'superadmin' }, { ...summary, expiresAt: '123' }])('rejects invalid server summary', async data => {
     callable.mockResolvedValue({ data }); await expect(TestBed.inject(StaffInvitationService).inspect(token)).rejects.toThrow('no confirmada');
   });

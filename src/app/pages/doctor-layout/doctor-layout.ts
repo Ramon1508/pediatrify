@@ -25,6 +25,7 @@ export class DoctorLayout implements OnInit, OnDestroy {
 
   private readonly role = toSignal(this.authService.session$.pipe(map(() => this.authService.currentDoctor?.role)),
     { initialValue: this.authService.currentDoctor?.role });
+  protected readonly hasStaffSession = computed(() => ['admin', 'doctor', 'assistant'].includes(this.role() ?? ''));
   protected readonly showSidebar = computed(() => {
     const role = this.role();
     return role === 'doctor' || role === 'admin';

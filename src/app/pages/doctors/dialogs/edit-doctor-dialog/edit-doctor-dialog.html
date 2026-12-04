@@ -1,6 +1,6 @@
-<div class="dialog-header">
-  <h2 mat-dialog-title>{{ title() }}</h2>
-  <button mat-icon-button class="btn-close-dialog" (click)="close()" [disabled]="saving()" aria-label="Cerrar">
+<div class="dialog-title-container">
+  <h2 mat-dialog-title class="dialog-title">{{ title() }}</h2>
+  <button mat-icon-button class="btn-close-dialog" type="button" (click)="close()" [disabled]="saving()" aria-label="Cerrar">
     <mat-icon>close</mat-icon>
   </button>
 </div>

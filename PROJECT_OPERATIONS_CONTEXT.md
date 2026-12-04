@@ -213,7 +213,7 @@ Fuente en código: `src/app/core/services/auth.service.ts`, `functions/src/clini
 
 ## 9. Firebase Storage
 
-Uso: logos personalizados. PNG/JPG/JPEG/SVG no vacío hasta 1 MiB. Nuevo objeto `logos/{DoctorUID}/{UUID}_{nombreArchivo}`; perfil/Impresión preview local, upload al guardar; cancelar antes de subida no escribe. Reintento reutiliza subida confirmada y no sobrescribe objeto anterior. Invitación pública no sube; Doctor añade desde Perfil.
+Uso: logos personalizados. PNG/JPG/JPEG/SVG no vacío hasta 1 MiB. Nuevo objeto `logos/{DoctorUID}/{UUID}_{nombreArchivo}`; perfil/Impresión preview local, upload al guardar; cancelar antes de subida no escribe. Reintento reutiliza subida confirmada y no sobrescribe objeto anterior. El registro por invitación permite preview local y envía bytes al finalizar; el servidor valida invitación/rol/tipo/tamaño, crea la cuenta provisional y guarda un objeto inmutable `logos/{DoctorUID}/registration_{SHA256}.{ext}` antes de confirmar el alta. No habilita escrituras anónimas ni acepta rutas del cliente. Guarda `logoPath` y `printSettings.usePreloadedLogo: false`; sin imagen usa la marca predeterminada. Reintentos idénticos reutilizan el objeto. Cambio local: requiere publicar `redeemStaffInvitation` junto con el frontend.
 
 Get público por enlace, list denegado; mutaciones solo Doctor propietario con autoridad/lease vigentes. Retirar/reemplazar confirma logoPath/ajustes; objetos sin referencias se revisan/limpian manualmente D07. Baja Doctor elimina logos de propietario. No contenido de paciente en este flujo de marca.
 

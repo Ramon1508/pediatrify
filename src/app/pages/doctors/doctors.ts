@@ -2,7 +2,7 @@ import { Component, inject, signal, computed, OnInit, OnDestroy, ChangeDetection
 import { ActivatedRoute } from '@angular/router';
 import { FormBuilder, ReactiveFormsModule } from '@angular/forms';
 import { toSignal } from '@angular/core/rxjs-interop';
-import { map } from 'rxjs';
+import { map, of, switchMap } from 'rxjs';
 import { MatDialog, MatDialogModule } from '@angular/material/dialog';
 import { MatCardModule } from '@angular/material/card';
 import { MatButtonModule } from '@angular/material/button';
@@ -65,6 +65,9 @@ export class Doctors implements OnInit, OnDestroy {
 
   protected readonly isAdmin = computed(() => this.currentUser()?.role === 'admin');
   protected readonly isAdminDirectory = computed(() => this.directory() === 'admin');
+  protected readonly directoryAvailable = computed(() => this.isAdminDirectory()
+    ? this.currentUser()?.role === 'admin'
+    : this.currentUser()?.role === 'admin' || this.currentUser()?.role === 'doctor');
   protected readonly pageTitle = computed(() => this.isAdminDirectory() ? 'Administradores' : this.isAdmin() ? 'Doctores' : 'Asistentes');
   protected readonly addLabel = computed(() => this.isAdminDirectory() ? 'Agregar administrador' : this.isAdmin() ? 'Agregar doctor' : 'Agregar asistente');
   protected readonly emptyLabel = computed(() => this.isAdminDirectory() ? 'No has agregado ningún administrador'
@@ -86,13 +89,17 @@ export class Doctors implements OnInit, OnDestroy {
   private subs: any[] = [];
 
   async ngOnInit() {
-    if (!this.canOpenDirectory()) { this.loading.set(false); return; }
     this.subs.push(
       this.searchControl.valueChanges.subscribe((val) => {
         this.searchTerm.set(val || '');
       })
     );
-    this.subs.push(this.userRepo.watchAllUsers().subscribe((users) => {
+    this.subs.push(this.authService.session$.pipe(switchMap(() => {
+      this.users.set([]);
+      if (!this.canOpenDirectory()) { this.loading.set(false); return of([] as AppUser[]); }
+      this.loading.set(true);
+      return this.userRepo.watchAllUsers();
+    })).subscribe((users) => {
       this.users.set(users);
       this.loading.set(false);
     }));

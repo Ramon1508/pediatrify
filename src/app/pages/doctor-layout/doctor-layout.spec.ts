@@ -13,7 +13,7 @@ class SidebarStub {}
 describe('DoctorLayout role navigation (P45)', () => {
   function setup(role: string) {
     const session = new Subject<null>();
-    const auth = { currentDoctor: { role }, session$: session.asObservable() };
+    const auth = { currentDoctor: { role } as {role:string} | null, session$: session.asObservable() };
     TestBed.configureTestingModule({ imports: [DoctorLayout], providers: [
       provideRouter([]), { provide: AuthService, useValue: auth },
     ] }).overrideComponent(DoctorLayout, { set: { imports: [RouterOutlet, HeaderStub, SidebarStub] } });
@@ -37,5 +37,19 @@ describe('DoctorLayout role navigation (P45)', () => {
     fixture.detectChanges();
     expect(fixture.nativeElement.querySelector('app-sidebar')).toBeNull();
     expect(document.body.style.getPropertyValue('--app-nav-h')).toBe('0px');
+  });
+
+  it('hides routed content while the session is unavailable and restores admin navigation when verified', () => {
+    const { fixture, auth, session } = setup('admin');
+    expect(fixture.nativeElement.querySelector('router-outlet')).not.toBeNull();
+    auth.currentDoctor = null;
+    session.next(null); fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('router-outlet')).toBeNull();
+    expect(fixture.nativeElement.querySelector('app-sidebar')).toBeNull();
+    expect(fixture.nativeElement.textContent).toContain('Verificando tu sesión');
+    auth.currentDoctor = {role:'admin'};
+    session.next(null); fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('router-outlet')).not.toBeNull();
+    expect(fixture.nativeElement.querySelector('app-sidebar')).not.toBeNull();
   });
 });

@@ -110,7 +110,9 @@ describe('InviteDoctorDialog', () => {
     expect(message).not.toContain('Se envió');
     expect(fixture.nativeElement.textContent).toContain('Reintentar envío');
     expect(alert.success).not.toHaveBeenCalled();
-    expect(alert.error).toHaveBeenCalled();
+    expect(alert.error).not.toHaveBeenCalled();
+    expect(fixture.nativeElement.querySelector('.delivery-error').textContent).toContain('no se pudo confirmar');
+    expect(fixture.nativeElement.querySelectorAll('mat-dialog-actions button')).toHaveLength(1);
     expect(component.saving()).toBe(false);
   });
 
@@ -128,7 +130,11 @@ describe('InviteDoctorDialog', () => {
     expect(email.sendInvitationEmail.mock.calls[1][0]).toEqual(payload);
     expect(component.deliveryStatus()).toBe('sent');
     expect(fixture.nativeElement.textContent).not.toContain('Reintentar envío');
-    expect(alert.success).toHaveBeenCalledOnce();
+    expect(alert.success).not.toHaveBeenCalled();
+    expect(fixture.nativeElement.querySelector('.delivery-success').textContent).toContain('Se envió');
+    const actions = fixture.nativeElement.querySelectorAll('mat-dialog-actions button');
+    expect(actions).toHaveLength(1);
+    expect(actions[0].textContent.trim()).toBe('Cerrar');
     await component.retryEmail();
     expect(email.sendInvitationEmail).toHaveBeenCalledTimes(2);
   });
@@ -178,6 +184,29 @@ describe('InviteDoctorDialog', () => {
     expect(ref.disableClose).toBe(false);
   });
 
+  it('shows only the sending action while the first email is pending, then inline success and close', async () => {
+    const { component, fixture, email, alert, ref } = setup();
+    let resolve!: () => void;
+    email.sendInvitationEmail.mockReturnValue(new Promise<void>(done => { resolve = done; }));
+    fill(component);
+    const pending = component.save();
+    await vi.waitFor(() => expect(email.sendInvitationEmail).toHaveBeenCalledOnce());
+    fixture.detectChanges();
+    const actions = fixture.nativeElement.querySelectorAll('mat-dialog-actions button');
+    expect(actions).toHaveLength(1);
+    expect(actions[0].disabled).toBe(true);
+    expect(actions[0].textContent).toContain('Enviando');
+    expect(actions[0].textContent).not.toContain('Cerrar');
+    resolve();
+    await pending;
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('.delivery-success').textContent).toContain(issued.email);
+    expect(fixture.nativeElement.querySelectorAll('mat-dialog-actions button')).toHaveLength(1);
+    expect(fixture.nativeElement.querySelector('mat-dialog-actions button').textContent.trim()).toBe('Cerrar');
+    expect(alert.success).not.toHaveBeenCalled();
+    expect(ref.close).not.toHaveBeenCalled();
+  });
+
   it('shows sending before confirmation and prevents duplicate retry or closing during retry', async () => {
     const { component, fixture, ref, email, alert } = setup();
     email.sendInvitationEmail.mockRejectedValueOnce(new Error('Synthetic failure'));
@@ -193,6 +222,12 @@ describe('InviteDoctorDialog', () => {
     expect(fixture.nativeElement.querySelector('.invitation-hint').textContent).toContain('Enviando');
     expect(fixture.nativeElement.querySelector('.invitation-hint').textContent).not.toContain('Se envió');
     expect(fixture.nativeElement.querySelector('mat-spinner')).toBeTruthy();
+    const actions = fixture.nativeElement.querySelectorAll('mat-dialog-actions button');
+    expect(actions).toHaveLength(1);
+    expect(actions[0].textContent).toContain('Enviando');
+    expect(actions[0].textContent).not.toContain('Cerrar');
+    expect(actions[0].disabled).toBe(true);
+    expect(actions[0].querySelector('.button-progress mat-spinner')).toBeTruthy();
     expect(ref.disableClose).toBe(true);
     expect(ref.close).not.toHaveBeenCalled();
     expect(email.sendInvitationEmail).toHaveBeenCalledTimes(2);
@@ -204,7 +239,7 @@ describe('InviteDoctorDialog', () => {
   });
 
   it('copy is available after a failed send; clipboard failure never claims success', async () => {
-    const { component, email, clipboard, alert } = setup();
+    const { component, fixture, email, clipboard, alert } = setup();
     component.copyLink();
     expect(clipboard.copy).not.toHaveBeenCalled();
     email.sendInvitationEmail.mockRejectedValue(new Error('Synthetic failure'));
@@ -212,12 +247,16 @@ describe('InviteDoctorDialog', () => {
     await component.save();
     component.copyLink();
     expect(clipboard.copy).toHaveBeenCalledWith(component.invitationLink());
-    expect(alert.success).toHaveBeenCalledWith({ message: 'Enlace copiado al portapapeles', duration: 2000 });
-    alert.success.mockClear();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('.copy-feedback').textContent).toContain('Enlace copiado al portapapeles');
+    expect(alert.success).not.toHaveBeenCalled();
     clipboard.copy.mockReturnValue(false);
     component.copyLink();
     expect(alert.success).not.toHaveBeenCalled();
-    expect(alert.error).toHaveBeenLastCalledWith(expect.objectContaining({ message: expect.stringContaining('No se pudo copiar') }));
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('.copy-feedback-error').textContent).toContain('No se pudo copiar');
+    expect(fixture.nativeElement.querySelector('.copy-feedback').textContent).not.toContain('Enlace copiado');
+    expect(alert.error).not.toHaveBeenCalled();
   });
 
   it('blocks unauthorized inviter and a changed session without writing or sending', async () => {

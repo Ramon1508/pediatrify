@@ -134,12 +134,7 @@
 
   <div class="profile-footer" [class.profile-read-actions]="readOnly()">
     @if (showSaved()) {
-      <div class="saved-snackbar">
-        <span>Cambios guardados.</span>
-        <button mat-icon-button class="saved-close" (click)="dismissSaved()" aria-label="Cerrar">
-          <mat-icon>close</mat-icon>
-        </button>
-      </div>
+      <app-inline-alert class="saved-snackbar" message="Cambios guardados." [duration]="0" (dismissed)="dismissSaved()" />
     }
     <mat-divider />
     <div class="footer-actions">

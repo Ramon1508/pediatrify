@@ -128,7 +128,6 @@
         />
       }
 
-      @if (mode() === 'invitation' && !isNonDoctor()) { <p class="hint">Puedes agregar tu logotipo desde Perfil después de iniciar sesión.</p> }
       <div class="button-row">
         <button mat-unelevated-button class="btn-primary finish-btn w-100-mobile" (click)="finish()" [disabled]="saveDisabled()">
         @if (finishing()) {

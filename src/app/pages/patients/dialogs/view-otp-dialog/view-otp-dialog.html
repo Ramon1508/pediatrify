@@ -22,6 +22,10 @@
   }
 </div>
 
+@if (copyFeedback(); as feedback) {
+  <app-inline-alert class="copy-feedback" [class.copy-feedback-error]="feedback.error" [message]="feedback.message" [type]="feedback.error ? 'error' : 'success'" [duration]="feedback.error ? 5000 : 2000" [revision]="copyRevision()" (dismissed)="copyFeedback.set(null)" />
+}
+
 <div class="dialog-actions">
   <button mat-button class="btn-tertiary dialog-btn" (click)="close()">Cerrar</button>
 </div>

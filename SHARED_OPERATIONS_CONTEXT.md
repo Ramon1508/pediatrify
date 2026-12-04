@@ -1,5 +1,7 @@
 # LILCARE — CONTEXTO FUNCIONAL COMPARTIDO
 
+**Avisos en modales — actualización local del 2 de diciembre de 2026:** todos los avisos de `AlertService` se presentan dentro del modal superior, en la zona inferior antes de las acciones, siguiendo el formato compacto de Perfil: padding 10/16 px, radio 8 px, texto Roboto 14/20, fondo de éxito/error y cierre. Conservan temporizador individual y máximo de cinco avisos. Al cerrar o apilar modales, la ubicación se actualiza sin duplicar mensajes ni reiniciar su duración. Sin modal regresan al aviso global. Copiado y envío usan el componente reutilizable `InlineAlert` con el mismo formato y ubicación; Perfil también utiliza ese componente. Los avisos de edición de pacientes e Impresión usan el sistema compartido. Pendiente de validación visual en el entorno publicado.
+
 **Confirmaciones externas — 10 de octubre de 2026:** el usuario informa que los correos funcionan correctamente, acepta conservar las notificaciones actuales y comunica la confirmación del Doctor sobre curvas de crecimiento y esquema de vacunación. Los seguimientos D09, notificaciones y P37/D11 quedan cerrados por esas confirmaciones. No se ejecutaron nuevos ensayos externos ni clínicos por el agente.
 
 **Revisión vigente: 10 de octubre de 2026 (P46).** Fuente principal: código actual y regresiones locales. Los cuatro contextos describen experiencias de usuario implementadas; no se han capturado pantallas ni probado cuentas reales en esta revisión. Los apartados fechados al inicio conservan la referencia histórica de la investigación.
@@ -106,7 +108,7 @@ Fuentes revisadas: modelos de [usuarios/pacientes/citas](src/app/core/models/use
 - Correo registrado o reservado bloquea otro pendiente. Buscar la cuenta existente y usar Reenviar invitación cuando siga pendiente.
 - El registro comprueba el enlace; caduca a los siete días y se consume al completar la cuenta. Usado/expirado/reemplazado solicita una invitación nueva.
 - Reenviar desde directorio abre panel de identidad de lectura y requiere confirmar; conserva cuenta, reemplaza enlace y reinicia plazo. Reintentar envío ante fallo de correo conserva el enlace y plazo actuales. Se puede copiar, sin prometer recepción de correo.
-- Doctor completa profesionales/contraseña; Asistente y Administrador solo contraseña/confirmación. Logotipo del Doctor invitado se agrega desde Perfil después de iniciar sesión.
+- Doctor completa profesionales/contraseña; Asistente y Administrador solo contraseña/confirmación. El Doctor invitado puede seleccionar un logotipo opcional: permanece local hasta Finalizar y lo guarda el servidor al completar el registro. También puede cambiarlo después desde Perfil.
 - Confirmado en implementación local. Servicio deshabilitado por defecto hasta activación coordinada; no presentar como disponible en producción sin comprobar ambiente. No se implementa P45 en este punto.
 
 Fuentes: `src/app/pages/setup-profile/`, `src/app/pages/doctors/dialogs/invite-doctor-dialog/`, `src/app/core/services/staff-invitation.service.ts`, `functions/src/staff-invitations.ts`.

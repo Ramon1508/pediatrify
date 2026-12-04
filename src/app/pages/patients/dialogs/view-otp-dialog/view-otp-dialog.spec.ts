@@ -59,12 +59,16 @@ describe('ViewOtpDialog', () => {
     const {fixture,component,alert}=setup();component.setPatient(patient);await fixture.whenStable();
     const writeText=vi.fn().mockResolvedValue(undefined);Object.assign(navigator,{clipboard:{writeText}});
     await component.copyOtp();expect(writeText).toHaveBeenCalledExactlyOnceWith('SYN234');
-    expect(alert.success).toHaveBeenCalledWith({message:'Copiado al portapapeles',duration:2000});
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('.copy-feedback').textContent).toContain('Copiado al portapapeles');
+    expect(alert.success).not.toHaveBeenCalled();
   });
   it('reports a clipboard failure without a false success',async()=> {
     const {fixture,component,alert}=setup();component.setPatient(patient);await fixture.whenStable();
     Object.assign(navigator,{clipboard:{writeText:vi.fn().mockRejectedValue(new Error('blocked'))}});
-    await component.copyOtp();expect(alert.error).toHaveBeenCalled();expect(alert.success).not.toHaveBeenCalled();
+    await component.copyOtp();fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('.copy-feedback-error').textContent).toContain('No fue posible copiar');
+    expect(alert.error).not.toHaveBeenCalled();expect(alert.success).not.toHaveBeenCalled();
     expect(component.copying()).toBe(false);
   });
 });

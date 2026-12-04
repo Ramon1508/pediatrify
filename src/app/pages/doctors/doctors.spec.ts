@@ -2,7 +2,7 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { NoopAnimationsModule } from '@angular/platform-browser/animations';
 import { MatDialog } from '@angular/material/dialog';
 import { ActivatedRoute } from '@angular/router';
-import { of } from 'rxjs';
+import { of, BehaviorSubject } from 'rxjs';
 import { Doctors } from './doctors';
 import { UserRepository } from '../../core/repositories/user.repository';
 import { AlertService } from '../../core/services/alert.service';
@@ -18,7 +18,8 @@ describe('Doctors', () => {
   ] as any[];
 
   function makeAuth(role: string) {
-    const auth = { currentDoctor: { uid: 'doc1', role }, session$: of(null) } as any;
+    const sessions = new BehaviorSubject(null);
+    const auth = { currentDoctor: { uid: 'doc1', role }, session$: sessions.asObservable(), sessions } as any;
     return auth;
   }
 
@@ -96,6 +97,20 @@ describe('Doctors', () => {
     const dialog = TestBed.inject(MatDialog);
     (component as any).openEditDoctor(mockUsers[0]);
     expect(dialog.open).toHaveBeenCalled();
+  });
+
+  it('does not display assistants or offer invitations when an admin session becomes unavailable', () => {
+    const auth = TestBed.inject(AuthService) as any;
+    auth.currentDoctor = null;
+    auth.sessions.next(null); fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).not.toContain('Asistentes');
+    expect(fixture.nativeElement.textContent).not.toContain('Agregar asistente');
+    expect(fixture.nativeElement.querySelector('button')).toBeNull();
+    expect((component as any).doctors()).toEqual([]);
+    auth.currentDoctor = {uid:'admin',role:'admin'};
+    auth.sessions.next(null); fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Doctores');
+    expect((component as any).doctors()).toHaveLength(2);
   });
 
   it('opens delete dialog when deleting a doctor', () => {

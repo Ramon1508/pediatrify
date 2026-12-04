@@ -1,5 +1,6 @@
 import {createHash, randomBytes, randomUUID} from "node:crypto";
 import {Auth, getAuth} from "firebase-admin/auth";
+import {getStorage} from "firebase-admin/storage";
 import {DocumentData, FieldValue, Firestore, Transaction, getFirestore} from "firebase-admin/firestore";
 import {defineBoolean} from "firebase-functions/params";
 import {CallableRequest, HttpsError, onCall} from "firebase-functions/v2/https";
@@ -25,6 +26,44 @@ const exact = (data: unknown, keys: string[]): data is Record<string, unknown> =
 interface IssueInput {action: "create" | "resend"; operationId: string; name?: string; email?: string; userId?: string;
   role?: "admin" | "doctor" | "assistant"}
 interface RegistrationProfile {sexo: number; phone: string; especialidad: string; cedula: string; cedulaEspecialidad: string; consultorios: string}
+
+/** Validate an optional image; the server alone chooses the owner and object path.
+ * @param {unknown} value Untrusted image payload.
+ * @param {string} role Validated invitation role.
+ * @return {object | null} Bounded image bytes.
+ */
+function invitationLogo(value: unknown, role: string): {bytes: Buffer; contentType: string; digest: string; extension: string} | null {
+  if (value === undefined) return null;
+  if (role !== "doctor" || !exact(value, ["base64", "contentType"]) || typeof value.base64 !== "string" ||
+      value.base64.length > 1398104 || value.base64.length % 4 !== 0 || !/^[A-Za-z0-9+/]*={0,2}$/.test(value.base64)) {
+    throw new HttpsError("invalid-argument", "Selecciona un logo PNG, JPG o SVG de hasta 1 MB.");
+  }
+  const extension = value.contentType === "image/png" ? "png" : value.contentType === "image/jpeg" ? "jpg" :
+    value.contentType === "image/svg+xml" ? "svg" : "";
+  const bytes = Buffer.from(value.base64, "base64");
+  const matches = value.contentType === "image/png" ? bytes.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])) :
+    value.contentType === "image/jpeg" ? bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255 :
+      /<svg[\s>]/i.test(bytes.toString("utf8"));
+  if (!extension || !bytes.length || bytes.length > 1048576 || bytes.toString("base64") !== value.base64 || !matches) {
+    throw new HttpsError("invalid-argument", "Selecciona un logo PNG, JPG o SVG de hasta 1 MB.");
+  }
+  return {bytes, contentType: value.contentType as string, extension, digest: createHash("sha256").update(bytes).digest("hex")};
+}
+
+/** Persist an immutable registration logo after reserving a validated invitation.
+ * @param {string} path Server-generated object path.
+ * @param {Buffer} bytes Validated image.
+ * @param {string} contentType Validated MIME type.
+ */
+async function saveInvitationLogo(path: string, bytes: Buffer, contentType: string): Promise<void> {
+  try {
+    await getStorage().bucket().file(path).save(bytes, {resumable: false, contentType,
+      preconditionOpts: {ifGenerationMatch: 0}, metadata: {metadata: {firebaseStorageDownloadTokens: randomUUID()}}});
+  } catch (error) {
+    // Identical retries use the same content-addressed object without replacing it.
+    if ((error as {code?: number}).code !== 412) throw error;
+  }
+}
 
 /** Validate a capability, never a caller-selected role or email.
  * @param {unknown} data Untrusted input.
@@ -215,7 +254,7 @@ export async function resolveInvitation(db: Firestore, data: unknown, isEnabled:
  * @return {RegistrationProfile} Canonical fields.
  */
 function profileData(value: unknown, role: string): RegistrationProfile {
-  if (!exact(value, ["sexo", "phone", "especialidad", "cedula", "cedulaEspecialidad", "consultorios"]) ||
+  if (!exact(value, ["sexo", "phone", "especialidad", "cedula", "cedulaEspecialidad", "consultorios", "logo"]) ||
       ![1, 2, 3].includes(value.sexo as number)) throw new HttpsError("invalid-argument", "Completa los datos del perfil.");
   for (const field of ["phone", "especialidad", "cedula", "cedulaEspecialidad", "consultorios"]) {
     if (typeof value[field] !== "string" || (value[field] as string).length > (field === "consultorios" ? 5000 : 300)) {
@@ -237,10 +276,11 @@ function profileData(value: unknown, role: string): RegistrationProfile {
  * @param {boolean} isEnabled Gate.
  * @param {string} lease Invocation lease.
  * @param {number} now Server clock for tests; runtime always rechecks current time.
+ * @param {Function} saveLogo Image persistence adapter.
  * @return {Promise<object>} Confirmed account creation.
  */
 export async function completeInvitation(db: Firestore, auth: Auth, data: unknown, isEnabled: boolean,
-  lease = randomUUID(), now?: number) {
+  lease = randomUUID(), now?: number, saveLogo = saveInvitationLogo) {
   gated(isEnabled);
   const currentTime = () => now ?? Date.now();
   if (!exact(data, ["token", "password", "profile", "operationId"]) || !validId(data.operationId) ||
@@ -252,7 +292,8 @@ export async function completeInvitation(db: Firestore, auth: Auth, data: unknow
   const password = data.password;
   const first = await db.runTransaction((tx) => readInvitation(tx, db, token, currentTime(), true));
   const profile = profileData(data.profile, first.role);
-  const fingerprint = hash(JSON.stringify(profile));
+  const logo = invitationLogo((data.profile as Record<string, unknown>).logo, first.role);
+  const fingerprint = hash(JSON.stringify(logo ? {...profile, logoDigest: logo.digest, logoType: logo.contentType} : profile));
   if (first.status === "consumed") {
     if (first.registrationOperationId !== data.operationId || first.profileFingerprint !== fingerprint) throw unavailable();
     return {registered: true};
@@ -282,6 +323,9 @@ export async function completeInvitation(db: Firestore, auth: Auth, data: unknow
     return inv;
   });
   try {
+    const logoPath = logo ? `logos/${state.userId}/registration_${logo.digest}.${logo.extension}` : "";
+    const savedProfile = state.role === "doctor" ? {...profile, logoPath,
+      printSettings: {usePreloadedLogo: !logo}} : profile;
     let account;
     try {
       account = await auth.getUser(state.authUid);
@@ -298,6 +342,7 @@ export async function completeInvitation(db: Firestore, auth: Auth, data: unknow
       const principal = (await tx.get(db.doc("securityPrincipals/" + inv.authUid))).data();
       if (inv.lease !== lease || inv.leaseUntil <= currentTime() || principal?.active !== false || principal.userId !== inv.userId) throw unavailable();
     });
+    if (logo) await saveLogo(logoPath, logo.bytes, logo.contentType);
     await auth.updateUser(state.authUid, {password, disabled: false});
     const confirmed = await auth.getUser(state.authUid);
     if (confirmed.disabled || confirmed.email !== state.email) throw unavailable();
@@ -309,9 +354,9 @@ export async function completeInvitation(db: Firestore, auth: Auth, data: unknow
       const currentUser = (await tx.get(db.doc("users/" + inv.userId))).data();
       if (inv.lease !== lease || inv.leaseUntil <= currentTime() || inv.profileFingerprint !== fingerprint || principal?.active !== false ||
           principal.userId !== inv.userId || reservation?.userId !== inv.userId || reservation?.kind !== "invitation") throw unavailable();
-      tx.update(db.doc("users/" + inv.userId), {...profile, firebaseUid: inv.authUid, phoneVerified: false,
+      tx.update(db.doc("users/" + inv.userId), {...savedProfile, firebaseUid: inv.authUid, phoneVerified: false,
         pending: false, profileComplete: true, updatedAt: FieldValue.serverTimestamp()});
-      writeClinicUserProjections(tx, db, {...currentUser, ...profile, uid: inv.userId, firebaseUid: inv.authUid,
+      writeClinicUserProjections(tx, db, {...currentUser, ...savedProfile, uid: inv.userId, firebaseUid: inv.authUid,
         pending: false, profileComplete: true, updatedAt: FieldValue.serverTimestamp()});
       tx.update(principalRef, {active: true});
       tx.update(invRef, {status: "consumed", leaseUntil: 0, consumedAt: FieldValue.serverTimestamp()});

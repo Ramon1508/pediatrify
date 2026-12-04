@@ -39,7 +39,7 @@ export class Sidebar {
     if (role === 'admin') {
       return [
         { path: '/app/doctors', icon: 'group', label: 'Doctores' },
-        { path: '/app/admins', icon: 'admin_panel_settings', label: 'Administradores' },
+        { path: '/app/admins', icon: 'admin_panel_settings', label: 'Admins' },
         { path: '/app/audit-log', icon: 'history', label: 'Bitácora' },
       ];
     }

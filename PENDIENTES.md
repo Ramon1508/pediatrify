@@ -1,5 +1,17 @@
 # Pendientes de verificación — Lilcare
 
+### Revisión de cierres por errores temporales de sesión — 2 de diciembre de 2026
+
+Revisados los cierres del cliente, restauración, renovación, streams del portal y verificación del token en Functions. La restauración del personal ahora reintenta errores temporales sin revocar la sesión ni aceptar identidad de caché; cancela su reintento al cambiar sesión/destruirse. El heartbeat conserva el vencimiento confirmado por servidor aunque falle el listener y descarta respuestas de otra sesión. `verifyClinicToken` rechaza los fallos de infraestructura/red con `unavailable`, en lugar de simular una revocación; tokens inválidos, vencidos, revocados o usuarios deshabilitados mantienen `permission-denied`.
+
+Verificación local: 48 pruebas Angular de sesión/gateway y 10 de autenticación del servidor; build de desarrollo, build de Functions y lint de `clinic-auth.ts` correctos. Cambios pendientes de publicar frontend y Functions que usan el verificador compartido, en particular `getClinicSession` y `touchClinicSession`. No se acredita como identificado el origen del 403 observado en producción sin su respuesta completa o diagnóstico del cierre.
+
+### Registro del Doctor con logo opcional — 2 de diciembre de 2026
+
+Sustituye la restricción anterior de agregar el logo únicamente después del login. Setup-profile ofrece selección local de PNG/JPG/JPEG/SVG hasta 1 MB para doctores, incluidos los invitados. Finalizar envía la imagen con la invitación; el servidor valida autoridad y archivo, crea la cuenta provisional y guarda el logo antes de confirmar el alta. Usa los mismos `logoPath` y `printSettings.usePreloadedLogo` de Perfil/Impresión y encabezados asociados. No abre Storage a escrituras anónimas. Reintentos conservan la imagen en el componente y reutilizan el objeto inmutable; asistentes/administradores no pueden adjuntarlo.
+
+Una subida confirmada con fallo posterior puede dejar un objeto sin referencia hasta completar/reintentar el registro; no se implementa limpieza automática. Verificación local con datos sintéticos: 50 pruebas Angular y 68 pruebas del flujo de invitaciones; compilación Angular de desarrollo y Functions correctas, lint del archivo servidor correcto. Pendiente de desplegar `redeemStaffInvitation` y frontend, y comprobar el flujo con cuentas reales.
+
 Registro separado de irregularidades, inconsistencias y decisiones que requieren revisión antes de preparar los manuales oficiales. Estas observaciones no forman parte de las instrucciones de uso de los cinco contextos funcionales.
 
 Fecha de investigación: 4 de octubre de 2026. Referencia inicial de código: 76791ac. Auditoría inicial estática; posteriormente se consultaron metadatos y reglas desplegadas para P01, sin leer datos de negocio ni ejecutar casos funcionales reales. Las modificaciones posteriores autorizadas se registran por punto. Los estados siguientes distinguen evidencia de código de resultados que aún deben probarse.

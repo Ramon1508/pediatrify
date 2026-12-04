@@ -6,7 +6,6 @@
 </div>
 
 <mat-dialog-content>
-  <p>Reenviar una invitación pendiente invalida el enlace anterior y conserva la misma cuenta.</p>
   <form [formGroup]="form()" (ngSubmit)="save()" id="invite-staff-form">
     <mat-form-field appearance="outline" class="full-width">
       <mat-label>Nombre completo</mat-label>
@@ -31,22 +30,33 @@
           <mat-icon>content_copy</mat-icon>
         </button>
       </div>
-      <p class="invitation-hint" role="status" aria-live="polite">{{ deliveryMessage() }}</p>
     </div>
   }
 </mat-dialog-content>
 
+<div class="modal-feedback">
+      @if (copyFeedback(); as feedback) {
+        <app-inline-alert class="copy-feedback" [class.copy-feedback-error]="feedback.error" [message]="feedback.message" [type]="feedback.error ? 'error' : 'success'" [duration]="feedback.error ? 5000 : 2000" [revision]="copyRevision()" (dismissed)="copyFeedback.set(null)" />
+      }
+      @if (deliveryFeedbackVisible()) {
+        <app-inline-alert class="invitation-hint" [class.delivery-success]="deliveryStatus() === 'sent'" [class.delivery-error]="deliveryStatus() === 'failed'" [message]="deliveryMessage()" [type]="deliveryStatus() === 'failed' ? 'error' : 'success'" [duration]="deliveryStatus() === 'failed' ? 5000 : 4000" (dismissed)="deliveryFeedbackVisible.set(false)" />
+      } @else if (deliveryStatus() === 'sending' || deliveryStatus() === 'idle') {
+        <p class="invitation-hint" role="status" aria-live="polite">{{ deliveryMessage() }}</p>
+      }
+</div>
+
 <mat-dialog-actions align="end">
-  @if (!invitationLink()) {
-    <button mat-unelevated-button class="btn-primary dialog-btn w-100-mobile" type="submit" form="invite-staff-form" [disabled]="saveDisabled()">
-      @if (saving()) { <mat-spinner diameter="18" /> } @else { Crear invitación }
+  @if (saving()) {
+    <button mat-unelevated-button class="btn-primary dialog-btn w-100-mobile" type="button" disabled aria-busy="true">
+      <span class="button-progress"><mat-spinner diameter="18" /><span>{{ invitationLink() ? 'Enviando…' : 'Creando…' }}</span></span>
     </button>
+  } @else if (!invitationLink()) {
+    <button mat-unelevated-button class="btn-primary dialog-btn w-100-mobile" type="submit" form="invite-staff-form" [disabled]="saveDisabled()">
+      {{ createLabel() }}
+    </button>
+  } @else if (canRetry()) {
+    <button mat-stroked-button class="btn-secondary dialog-btn w-100-mobile" type="button" (click)="retryEmail()">Reintentar envío</button>
   } @else {
-    @if (showSendButton()) {
-      <button mat-stroked-button class="btn-secondary dialog-btn w-100-mobile" (click)="retryEmail()" [disabled]="saving()">
-        @if (saving()) { <mat-spinner diameter="18" /> Enviando… } @else { Reintentar envío }
-      </button>
-    }
-    <button mat-unelevated-button class="btn-primary dialog-btn w-100-mobile" (click)="close()" [disabled]="saving()">Cerrar</button>
+    <button mat-unelevated-button class="btn-primary dialog-btn w-100-mobile" type="button" (click)="close()">Cerrar</button>
   }
 </mat-dialog-actions>

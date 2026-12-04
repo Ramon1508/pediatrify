@@ -11,11 +11,11 @@ import { MatDividerModule } from '@angular/material/divider';
 import { Clipboard } from '@angular/cdk/clipboard';
 import { Subscription } from 'rxjs';
 import { StaffInvitationService } from '../../../../core/services/staff-invitation.service';
-import { AlertService } from '../../../../core/services/alert.service';
 import { AuthService } from '../../../../core/services/auth.service';
 import { EmailService } from '../../../../core/services/email.service';
 import { AppUser, UserRole } from '../../../../core/models/user';
 import { normalizeEmail } from '../../../../core/utils/normalize-email';
+import { InlineAlert } from '../../../../shared/components/inline-alert/inline-alert';
 
 interface CreatedInvitation {
   readonly token: string;
@@ -37,7 +37,7 @@ type DeliveryStatus = 'idle' | 'sending' | 'sent' | 'failed';
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [ReactiveFormsModule, MatDialogModule, MatButtonModule, MatIconModule,
-    MatFormFieldModule, MatInputModule, MatProgressSpinnerModule, MatTooltipModule, MatDividerModule],
+    MatFormFieldModule, MatInputModule, MatProgressSpinnerModule, MatTooltipModule, MatDividerModule, InlineAlert],
 })
 export class InviteDoctorDialog implements OnDestroy {
   private fb = inject(FormBuilder);
@@ -45,7 +45,6 @@ export class InviteDoctorDialog implements OnDestroy {
   private issueAttempt: { draft: string; operationId: string } | null = null;
   private readonly resendId = signal<string | null>(null);
   private authService = inject(AuthService);
-  private alert = inject(AlertService);
   private email = inject(EmailService);
   private clipboard = inject(Clipboard);
   private dialogRef = inject(MatDialogRef<InviteDoctorDialog>);
@@ -58,6 +57,9 @@ export class InviteDoctorDialog implements OnDestroy {
   protected readonly saving = signal(false);
   protected readonly submitted = signal(false);
   protected readonly error = signal('');
+  protected readonly copyFeedback = signal<{ message: string; error: boolean } | null>(null);
+  protected readonly copyRevision = signal(0);
+  protected readonly deliveryFeedbackVisible = signal(false);
   protected readonly deliveryStatus = signal<DeliveryStatus>('idle');
   protected readonly invitationLink = computed(() => this.invitation()?.link ?? '');
   protected readonly targetRole = computed<UserRole>(() =>
@@ -68,7 +70,6 @@ export class InviteDoctorDialog implements OnDestroy {
   protected readonly createLabel = computed(() => this.resendId() ? 'Reenviar invitación' : 'Crear invitación');
   protected readonly fieldsReadOnly = computed(() => this.saving() || !!this.invitation() || !!this.resendId());
   protected readonly canRetry = computed(() => !!this.invitation() && this.deliveryStatus() === 'failed');
-  protected readonly showSendButton = computed(() => this.canRetry() || this.deliveryStatus() === 'sending');
   protected readonly deliveryMessage = computed(() => {
     const invitation = this.invitation();
     if (!invitation) return '';
@@ -171,6 +172,7 @@ export class InviteDoctorDialog implements OnDestroy {
   }
 
   private async sendEmail(invitation: CreatedInvitation) {
+    this.deliveryFeedbackVisible.set(false);
     this.deliveryStatus.set('sending');
     try {
       await this.email.sendInvitationEmail({
@@ -178,23 +180,21 @@ export class InviteDoctorDialog implements OnDestroy {
       });
       if (this.destroyed || !this.isOriginalSession()) return;
       this.deliveryStatus.set('sent');
-      this.alert.success({ message: 'Invitación enviada por correo a ' + invitation.inviteeName, duration: 4000 });
+      this.deliveryFeedbackVisible.set(true);
     } catch {
       if (this.destroyed || !this.isOriginalSession()) return;
       this.deliveryStatus.set('failed');
-      this.alert.error({
-        message: 'Invitación creada, pero no se pudo confirmar el envío del correo. Reintenta el envío o copia el enlace manualmente.',
-        duration: 5000,
-      });
+      this.deliveryFeedbackVisible.set(true);
     }
   }
 
   copyLink() {
     if (this.destroyed || !this.isOriginalSession() || !this.invitationLink()) return;
+    this.copyRevision.update(value => value + 1);
     if (this.clipboard.copy(this.invitationLink())) {
-      this.alert.success({ message: 'Enlace copiado al portapapeles', duration: 2000 });
+      this.copyFeedback.set({ message: 'Enlace copiado al portapapeles', error: false });
     } else {
-      this.alert.error({ message: 'No se pudo copiar el enlace. Selecciónalo y cópialo manualmente.', duration: 5000 });
+      this.copyFeedback.set({ message: 'No se pudo copiar el enlace. Selecciónalo y cópialo manualmente.', error: true });
     }
   }
 

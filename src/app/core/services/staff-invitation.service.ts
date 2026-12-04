@@ -7,6 +7,7 @@ import { normalizeEmail } from '../utils/normalize-email';
 export interface InvitationProfile {
   sexo: number; phone: string; especialidad: string; cedula: string;
   cedulaEspecialidad: string; consultorios: string;
+  logo?: { contentType: string; base64: string };
 }
 export interface InvitationSummary {
   userId: string; name: string; email: string; role: 'admin' | 'doctor' | 'assistant'; expiresAt: number;
@@ -43,7 +44,8 @@ export class StaffInvitationService {
     this.validateToken(token);
     const result = await this.call<{ registered: boolean }>('redeemStaffInvitation', { token, password, operationId,
       profile: { sexo: profile.sexo, phone: profile.phone, especialidad: profile.especialidad, cedula: profile.cedula,
-        cedulaEspecialidad: profile.cedulaEspecialidad, consultorios: profile.consultorios } });
+        cedulaEspecialidad: profile.cedulaEspecialidad, consultorios: profile.consultorios,
+        ...(profile.logo ? { logo: { contentType: profile.logo.contentType, base64: profile.logo.base64 } } : {}) } });
     if (result?.registered !== true) throw new Error('Registro no confirmado por el servidor.');
   }
 

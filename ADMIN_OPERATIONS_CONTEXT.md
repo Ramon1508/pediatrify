@@ -117,7 +117,7 @@ Fuentes revisadas: [directorio](src/app/pages/doctors/doctors.ts), [vista](src/a
 
 **Mensajes / estados especiales:** «Invitación creada. Enviando el correo…» durante envío; después, confirmación al correo mostrado o «La invitación está creada, pero no se pudo confirmar el envío del correo. Reintenta el envío o copia el enlace manualmente.». Fallo de creación: «No fue posible crear la invitación. Intenta nuevamente.», sin enlace. Confirmación de envío no acredita recepción/lectura. «Enlace copiado al portapapeles» o aviso de copia fallida.
 
-**Mobile:** formulario en panel inferior, enlace puede envolver y acciones Reintentar envío/Cerrar apiladas de ancho completo hasta 768 px; desktop panel derecho. Mismos estados en ambos.
+**Mobile:** formulario en panel inferior, enlace puede envolver y una sola acción de ancho completo hasta 768 px; desktop panel derecho. El pie alterna Crear/Reenviar, Creando/Enviando, Reintentar envío o Cerrar según el estado. Durante una petición solo muestra el botón de progreso deshabilitado; ante fallo queda Reintentar envío y se puede cerrar con X. Confirmación/fallo del correo se muestran dentro del panel debajo del enlace, sin toast global. Mismos estados en ambos.
 
 **Dependencias con otros roles:** el Doctor debe abrir el enlace, definir contraseña y completar registro; Administrador no elige su contraseña inicial ni rellena su información profesional.
 

@@ -2,6 +2,11 @@
   width: 100%;
 }
 
+.modal-feedback {
+  padding: 0 24px;
+  flex-shrink: 0;
+}
+
 .invitation-box {
   margin-top: 16px;
 }
@@ -29,7 +34,7 @@
   flex: 1;
 }
 
-.invitation-hint {
+p.invitation-hint {
   font-family: Roboto, sans-serif;
   font-size: 12px;
   color: #666;
@@ -38,6 +43,17 @@
 
 .dialog-error {
   margin-top: 8px;
+}
+
+.button-progress {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  vertical-align: middle;
+
+  mat-spinner {
+    flex: 0 0 18px;
+  }
 }
 
 mat-dialog-actions {

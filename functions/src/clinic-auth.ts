@@ -79,7 +79,12 @@ export async function verifyClinicToken(auth: Auth, authorization: unknown): Pro
   if (typeof authorization !== "string" || authorization.length > 16000 || !/^Bearer [^\s]+$/.test(authorization)) throw denied();
   try {
     return await auth.verifyIdToken(authorization.slice(7), true);
-  } catch {
+  } catch (error) {
+    const code = (error as {code?: string} | null)?.code;
+    if (["auth/internal-error", "auth/too-many-requests", "app/network-error", "app/network-timeout",
+      "ECONNRESET", "ETIMEDOUT", "EAI_AGAIN"].includes(code ?? "")) {
+      throw new HttpsError("unavailable", "No fue posible verificar la sesión en este momento. Intenta nuevamente.");
+    }
     throw denied();
   }
 }

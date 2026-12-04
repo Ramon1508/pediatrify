@@ -15,6 +15,53 @@ const blank = {sexo: 3, phone: '', especialidad: '', cedula: '', cedulaEspeciali
 const error = code => Object.assign(new Error('Synthetic error'), {code});
 const hash = value => createHash('sha256').update(value).digest('hex');
 
+test('registration stores the doctor logo under the invited owner and publishes its preference atomically', async () => {
+  const f = fixture(), issued = await f.issue();
+  const bytes = Buffer.from([137,80,78,71,13,10,26,10,0]);
+  const logo = {contentType:'image/png',base64:bytes.toString('base64')};
+  const writes = [];
+  const save = async (...args) => writes.push(args);
+  const payload = {token:issued.token,password:'Synthetic123!',profile:{...profile,logo},operationId:'with-logo'};
+  await completeInvitation(f.db,f.auth,payload,true,'logo-lease',1001,save);
+  const user = f.docs.get('users/'+issued.userId);
+  assert.match(user.logoPath,new RegExp('^logos/'+issued.userId+'/registration_[a-f0-9]{64}\\.png$'));
+  assert.equal(user.printSettings.usePreloadedLogo,false);
+  assert.equal(f.docs.get('doctorProfiles/'+issued.userId).logoPath,user.logoPath);
+  assert.equal(f.docs.get('doctorProfiles/'+issued.userId).printSettings.usePreloadedLogo,false);
+  assert.deepEqual(writes,[[user.logoPath,bytes,'image/png']]);
+  assert.equal(JSON.stringify(user).includes(logo.base64),false);
+  await completeInvitation(f.db,f.auth,payload,true,'retry',1002,save);
+  assert.equal(writes.length,1);
+  await assert.rejects(completeInvitation(f.db,f.auth,{...payload,profile:{...profile}},true,'changed',1002,save));
+});
+
+test('invalid or non-doctor image payloads never reach Storage or provision an account', async () => {
+  for (const [actor, logo] of [
+    [doctor,{contentType:'image/png',base64:'iVBORw0KGgo='}],
+    [admin,{contentType:'text/html',base64:'aGVsbG8='}],
+    [admin,{contentType:'image/png',base64:'aGVsbG8='}],
+    [admin,{contentType:'image/png',base64:'a'.repeat(1398108)}],
+    [admin,{contentType:'image/png',base64:'iVBORw0KGgo=',path:'logos/other/logo.png'}],
+  ]) {
+    const f=fixture(), issued=await f.issue(actor); let writes=0;
+    await assert.rejects(completeInvitation(f.db,f.auth,{token:issued.token,password:'Synthetic123!',
+      profile:{...(issued.role==='doctor'?profile:blank),logo},operationId:'bad-logo'},true,'lease',1001,
+    async()=>{writes++;}),{code:'invalid-argument'});
+    assert.equal(writes,0); assert.equal(f.accounts.size,2);
+  }
+});
+
+test('logo persistence failure keeps the invitation retryable and the doctor incomplete', async () => {
+  const f=fixture(),issued=await f.issue();
+  const payload={token:issued.token,password:'Synthetic123!',profile:{...profile,
+    logo:{contentType:'image/png',base64:'iVBORw0KGgo='}},operationId:'logo-retry'};
+  await assert.rejects(completeInvitation(f.db,f.auth,payload,true,'lease',1001,async()=>{throw Error('Storage unavailable');}));
+  assert.equal(f.docs.get('users/'+issued.userId).profileComplete,false);
+  assert.equal(f.docs.get('staffInvitations/'+issued.userId).leaseUntil,0);
+  await completeInvitation(f.db,f.auth,payload,true,'retry',1002,async()=>{});
+  assert.equal(f.docs.get('users/'+issued.userId).profileComplete,true);
+});
+
 function fixture() {
   const docs = new Map(); const accounts = new Map(); const events = [];
   for (const actor of [admin, doctor]) {

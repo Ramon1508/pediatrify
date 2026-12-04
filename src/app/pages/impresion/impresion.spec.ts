@@ -1,7 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { ComponentFixture } from '@angular/core/testing';
 import { NoopAnimationsModule } from '@angular/platform-browser/animations';
-import { MatSnackBar } from '@angular/material/snack-bar';
+import { AlertService } from '../../core/services/alert.service';
 import { MatDialog } from '@angular/material/dialog';
 import { OverlayContainer } from '@angular/cdk/overlay';
 import { Impresion } from './impresion';
@@ -60,7 +60,7 @@ describe('Impresion', () => {
         { provide: PrintSettingsRepository, useValue: printRepo },
         { provide: FirebaseService, useValue: { storage: {} } },
         { provide: DEFAULT_LOGO_URL, useValue: '/images/Logo.jpg' },
-        { provide: MatSnackBar, useValue: { open: vi.fn() } },
+        { provide: AlertService, useValue: { success: vi.fn(), error: vi.fn() } },
         { provide: BreakpointObserver, useValue: {
           observe: () => viewport.asObservable(),
           isMatched: () => viewport.value.matches,

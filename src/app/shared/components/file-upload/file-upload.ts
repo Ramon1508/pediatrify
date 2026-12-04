@@ -109,6 +109,11 @@ export class FileUpload {
     return this.pendingFile !== null;
   }
 
+  /** Allows a capability-authorized server flow to store the selected file. */
+  getPendingFile(): File | null {
+    return this.pendingFile;
+  }
+
   remove() {
     this.clearPending();
     this.preview.set(null);

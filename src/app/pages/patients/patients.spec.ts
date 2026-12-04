@@ -12,7 +12,6 @@ import { AuthService } from '../../core/services/auth.service';
 import { EmailService } from '../../core/services/email.service';
 import { PatientAccessService } from '../../core/services/patient-access.service';
 import { NotificationService } from '../../core/services/notification.service';
-import { Clipboard } from '@angular/cdk/clipboard';
 import { MatDialog } from '@angular/material/dialog';
 import { provideNativeDateAdapter } from '@angular/material/core';
 import { Router } from '@angular/router';
@@ -66,7 +65,6 @@ describe('Patients', () => {
       deletePatients: vi.fn().mockResolvedValue(undefined),
     } as any;
     const alertSpy = { success: vi.fn(), error: vi.fn() } as any;
-    const clipboardSpy = { copy: vi.fn() } as any;
     const authSpy = { currentDoctor: { uid: 'doc1', email: 'doctor@example.test', role: 'doctor' } } as any;
     const apptRepoSpy = {
       watchAppointmentsByDoctor: vi.fn().mockReturnValue(of(mockAppointments)),
@@ -95,7 +93,6 @@ describe('Patients', () => {
         { provide: AuthService, useValue: authSpy },
         { provide: EmailService, useValue: emailSpy },
         { provide: PatientAccessService, useValue: { read: vi.fn().mockResolvedValue({ credentialEpoch: 'a'.repeat(32), credentialVersion: 1, password: 'SYN123' }), renew: vi.fn().mockResolvedValue({ credentialEpoch: 'a'.repeat(32), credentialVersion: 2, password: 'NEW123' }) } },
-        { provide: Clipboard, useValue: clipboardSpy },
         { provide: MatDialog, useValue: dialogSpy },
         { provide: NotificationService, useValue: { notifyAppointmentCreated: vi.fn(), notifyAppointmentCancelled: vi.fn(), notifyAppointmentRescheduled: vi.fn() } },
       ],
@@ -340,10 +337,4 @@ describe('Patients', () => {
     expect((component as any).filteredPatients()[0].name).toBe('Juan');
   });
 
-  it('copies OTP to clipboard', () => {
-    const clipboard = TestBed.inject(Clipboard);
-    (component as any).copyOtp('ABC123');
-    expect(clipboard.copy).toHaveBeenCalledWith('ABC123');
-    expect(alertService.success).toHaveBeenCalled();
-  });
 });

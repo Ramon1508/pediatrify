@@ -55,6 +55,21 @@ test('family summary excludes access passwords, contacts, clinical data and acto
   assert.deepEqual(Object.keys(summary),['id','doctorId','name','lastName','birthDate','fatherName','motherName']);
 });
 
+test('temporary Auth infrastructure errors reject verification without reporting session revocation', async () => {
+  for (const code of ['auth/internal-error','auth/too-many-requests','app/network-error','app/network-timeout','ECONNRESET','ETIMEDOUT','EAI_AGAIN']) {
+    const auth={verifyIdToken:async()=>{throw Object.assign(new Error('private infrastructure detail'),{code});}};
+    await assert.rejects(verifyClinicToken(auth,'Bearer synthetic'), error =>
+      error.code==='unavailable' && !error.message.includes('private infrastructure'));
+  }
+});
+
+test('invalid, expired, revoked or disabled Auth credentials still deny verification', async () => {
+  for (const code of ['auth/id-token-expired','auth/id-token-revoked','auth/user-disabled','auth/argument-error','auth/user-not-found']) {
+    const auth={verifyIdToken:async()=>{throw Object.assign(new Error('private identity detail'),{code});}};
+    await assert.rejects(verifyClinicToken(auth,'Bearer synthetic'),{code:'permission-denied'});
+  }
+});
+
 test('activation gate rejects before database or credential access', async () => {
   const db = new Proxy({}, {get:()=>{throw new Error('Database must not be consulted');}});
   await assert.rejects(authenticateClinicPatient(db, {},

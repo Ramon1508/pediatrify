@@ -45,8 +45,8 @@ describe('SetupProfile secure invitation', () => {
     expect(invitations.inspect).toHaveBeenCalledExactlyOnceWith(token);
     expect(component.mode()).toBe('invitation'); expect(component.displayEmail()).toBe('invited@example.test');
     expect(fixture.nativeElement.querySelector('input[formControlName="email"]')).toBeNull();
-    expect(fixture.nativeElement.querySelector('app-file-upload')).toBeNull();
-    expect(fixture.nativeElement.textContent).toContain('Puedes agregar tu logotipo desde Perfil');
+    expect(fixture.nativeElement.querySelector('app-file-upload')).toBeTruthy();
+    expect(fixture.nativeElement.textContent).not.toContain('Puedes agregar tu logotipo desde Perfil');
     expect(component.saveDisabled()).toBe(true);
   });
   it.each(['email', 'bad-fragment', 'missing'])('rejects %s without an email-based fallback', async kind => {
@@ -81,6 +81,21 @@ describe('SetupProfile secure invitation', () => {
     const timeout = await setup({ failure: { code: 'functions/deadline-exceeded' } });
     expect(timeout.component.invalidMessage()).toContain('Reintenta');
     expect(timeout.component.invalidMessage()).not.toContain('caducó');
+  });
+  it('sends the selected doctor logo through the invitation without anonymous Storage upload', async () => {
+    const { component, auth } = await setup(); fill(component);
+    const file = new File(['synthetic image'], 'logo.png', { type: 'image/png' });
+    const uploader = { getPendingFile: vi.fn().mockReturnValue(file), upload: vi.fn(), hasPending: true };
+    component.logoUploader = uploader;
+    await component.finish();
+    expect(auth.registerFromInvitation).toHaveBeenCalledWith(token, valid.password,
+      expect.objectContaining({ logo: { contentType: 'image/png', base64: btoa('synthetic image') } }), expect.any(String));
+    expect(uploader.upload).not.toHaveBeenCalled();
+  });
+  it.each(['admin', 'assistant'])('does not offer a logo for invited %s', async role => {
+    const { fixture, component } = await setup({ role });
+    expect(component.showLogoUpload()).toBe(false);
+    expect(fixture.nativeElement.querySelector('app-file-upload')).toBeNull();
   });
   it('assistant completes only password and ignores injected professional values', async () => {
     const { fixture, component, auth } = await setup({ role: 'assistant' });

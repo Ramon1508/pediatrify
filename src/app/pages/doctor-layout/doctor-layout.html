@@ -5,6 +5,10 @@
     <app-sidebar />
   }
   <main class="main-content">
-    <router-outlet />
+    @if (hasStaffSession()) {
+      <router-outlet />
+    } @else {
+      <p role="status" aria-live="polite">Verificando tu sesión…</p>
+    }
   </main>
 </div>

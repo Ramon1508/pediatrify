@@ -10,7 +10,7 @@ import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
 import { MatSelectModule } from '@angular/material/select';
 import { MatCheckboxModule } from '@angular/material/checkbox';
-import { MatSnackBar, MatSnackBarModule } from '@angular/material/snack-bar';
+import { AlertService } from '../../core/services/alert.service';
 import { MatDialog, MatDialogRef } from '@angular/material/dialog';
 import { FormsModule } from '@angular/forms';
 import { PrintSettingsRepository } from '../../core/repositories/print-settings.repository';
@@ -43,7 +43,6 @@ const MOBILE_QUERY = '(max-width: 768px)';
     MatInputModule,
     MatSelectModule,
     MatCheckboxModule,
-    MatSnackBarModule,
     FormsModule,
     UpperCasePipe,
     NgTemplateOutlet,
@@ -53,7 +52,7 @@ export class Impresion implements OnInit {
   private repo = inject(PrintSettingsRepository);
   private auth = inject(AuthService);
   private userRepo = inject(UserRepository);
-  private snackBar = inject(MatSnackBar);
+  private alert = inject(AlertService);
   private firebase = inject(FirebaseService);
   private defaultLogo = inject(DEFAULT_LOGO_URL);
   private breakpoints = inject(BreakpointObserver);
@@ -223,11 +222,11 @@ export class Impresion implements OnInit {
       this.settings.set(cleaned);
       this.isEditing.set(false);
       this.closeEditor('saved');
-      this.snackBar.open('Configuración guardada correctamente', 'Cerrar', { duration: 5000 });
+      this.alert.success({ message: 'Configuración guardada correctamente', duration: 5000 });
     } catch {
-      this.snackBar.open(this.pendingLogoPath && !this.pendingLogoFile
+      this.alert.error({ message: this.pendingLogoPath && !this.pendingLogoFile
         ? 'No se guardó la configuración. El logo subido está listo para reintentar; la configuración anterior se conserva.'
-        : 'Error al guardar la configuración', 'Cerrar', { duration: 5000 });
+        : 'Error al guardar la configuración', duration: 5000 });
     } finally {
       this.saving.set(false);
       if (this.editorRef) this.editorRef.disableClose = false;
@@ -250,13 +249,13 @@ export class Impresion implements OnInit {
     const file = input.files[0];
     const validTypes = ['image/png', 'image/jpeg', 'image/svg+xml'];
     if (!validTypes.includes(file.type)) {
-      this.snackBar.open('Solo se aceptan PNG, JPG, JPEG y SVG', 'Cerrar', { duration: 5000 });
+      this.alert.error({ message: 'Solo se aceptan PNG, JPG, JPEG y SVG', duration: 5000 });
       input.value = '';
       return;
     }
 
     if (file.size > 1024 * 1024) {
-      this.snackBar.open('La imagen no debe superar 1 MB', 'Cerrar', { duration: 5000 });
+      this.alert.error({ message: 'La imagen no debe superar 1 MB', duration: 5000 });
       input.value = '';
       return;
     }

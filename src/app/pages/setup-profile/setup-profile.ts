@@ -41,7 +41,7 @@ export class SetupProfile implements OnInit, OnDestroy {
   protected readonly isNonDoctor = computed(() => this.pendingRole() !== 'doctor');
   protected readonly invalidMessage = signal('Solicita una nueva invitación al Administrador o a tu Doctor.');
   protected readonly showForm = computed(() => this.mode() === 'invitation' || this.mode() === 'existing');
-  protected readonly showLogoUpload = computed(() => this.mode() === 'existing' && !this.isNonDoctor());
+  protected readonly showLogoUpload = computed(() => this.showForm() && !this.isNonDoctor());
   protected readonly sexoOptions = signal([
     { value: Sexo.Masculino, label: 'Masculino' }, { value: Sexo.Femenino, label: 'Femenino' }, { value: Sexo.Otro, label: 'Otro' },
   ]);
@@ -149,7 +149,18 @@ export class SetupProfile implements OnInit, OnDestroy {
     try {
       // Subir el logo pendiente al confirmar (P35); cancelar ya no escribe en Storage.
       let logoPath = this.logoPath();
-      if (this.logoUploader?.hasPending) {
+      if (this.mode() === 'invitation') {
+        const file = this.logoUploader?.getPendingFile();
+        if (file) {
+          const dataUrl = await new Promise<string>((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(reader.result as string);
+            reader.onerror = () => reject(new Error('No fue posible leer el logo.'));
+            reader.readAsDataURL(file);
+          });
+          profile.logo = { contentType: file.type, base64: dataUrl.substring(dataUrl.indexOf(',') + 1) };
+        }
+      } else if (this.logoUploader?.hasPending) {
         const committed = await this.logoUploader.upload();
         if (!committed) throw new Error('No fue posible subir el logo. Intenta nuevamente.');
         logoPath = committed.path;

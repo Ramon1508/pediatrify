@@ -22,6 +22,7 @@ import { FileUpload, UploadResult } from '../file-upload/file-upload';
 import { Subscription } from 'rxjs';
 import { StaffEmailChangeService } from '../../../core/services/staff-email-change.service';
 import { normalizeEmail } from '../../../core/utils/normalize-email';
+import { InlineAlert } from '../inline-alert/inline-alert';
 
 @Component({
   selector: 'app-profile-dialog',
@@ -44,6 +45,7 @@ import { normalizeEmail } from '../../../core/utils/normalize-email';
     TextFieldModule,
     MatDividerModule,
     FileUpload,
+    InlineAlert,
   ],
 })
 export class ProfileDialog implements OnDestroy {

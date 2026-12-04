@@ -45,7 +45,6 @@ function calcAge(birthDate: unknown): string {
 import { Patient, Appointment } from '../../core/models/user';
 import { AuthService } from '../../core/services/auth.service';
 import { AlertService } from '../../core/services/alert.service';
-import { Clipboard } from '@angular/cdk/clipboard';
 import { NewPatientDialog } from '../calendar/dialogs/new-patient-dialog/new-patient-dialog';
 import { EditPatientDialog } from './dialogs/edit-patient-dialog/edit-patient-dialog';
 import { CompleteProfileDialog } from './dialogs/complete-profile-dialog/complete-profile-dialog';
@@ -87,7 +86,6 @@ export class Patients implements OnInit, OnDestroy {
   private auditRepo = inject(AuditRepository);
   private authService = inject(AuthService);
   private alert = inject(AlertService);
-  private clipboard = inject(Clipboard);
   private cascade = inject(CascadeService);
   private emailService = inject(EmailService);
   private notifications = inject(NotificationService);
@@ -312,10 +310,6 @@ export class Patients implements OnInit, OnDestroy {
     this.alert.success({ message: 'Paciente eliminado', duration: 3000 });
   }
 
-  copyOtp(password: string) {
-    this.clipboard.copy(password);
-    this.alert.success({ message: 'Copiado al portapapeles', duration: 2000 });
-  }
 
 
 }

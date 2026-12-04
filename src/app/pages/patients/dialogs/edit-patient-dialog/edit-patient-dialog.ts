@@ -13,7 +13,6 @@ import { MatTabsModule } from '@angular/material/tabs';
 import { MatRadioModule } from '@angular/material/radio';
 import { MatCheckboxModule } from '@angular/material/checkbox';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
-import { MatSnackBarModule, MatSnackBar } from '@angular/material/snack-bar';
 import { MatAutocompleteModule } from '@angular/material/autocomplete';
 import { Patient, VaccineDose } from '../../../../core/models/user';
 import { Sexo, SexoLabel } from '../../../../core/models/sexo';
@@ -101,7 +100,6 @@ function hasDoseAt(vaccine: string, age: string): boolean {
     MatRadioModule,
     MatCheckboxModule,
     MatProgressSpinnerModule,
-    MatSnackBarModule,
     MatAutocompleteModule,
   ],
 })
@@ -112,7 +110,6 @@ export class EditPatientDialog {
   private alert = inject(AlertService);
   private cdr = inject(ChangeDetectorRef);
   private dialogRef = inject(MatDialogRef<EditPatientDialog>);
-  private snackBar = inject(MatSnackBar);
 
   protected SexoLabel = SexoLabel;
   protected bloodTypes = signal(['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-']);
@@ -456,10 +453,7 @@ export class EditPatientDialog {
     const hasFormChanged = this.initialFormValue && JSON.stringify(this.form.value) !== JSON.stringify(this.initialFormValue);
     const hasVaccinationChanged = p && JSON.stringify(this.buildVaccinationRecord()) !== JSON.stringify(p.vaccinationRecord ?? {});
     if (!hasFormChanged && !hasVaccinationChanged) {
-      this.snackBar.open('No hay cambios que guardar', 'Cerrar', {
-        duration: 5000,
-        panelClass: 'edit-snackbar',
-      });
+      this.alert.success({ message: 'No hay cambios que guardar', duration: 5000 });
       return;
     }
 

@@ -24,7 +24,7 @@ Fuentes revisadas: [rutas](src/app/app.routes.ts), [menú](src/app/shared/compon
 
 1. El Administrador invita al Doctor con nombre y correo; el Doctor recibe un enlace o una copia manual del mismo.
 2. El enlace abre Registro. Usuario y Correo electrónico vienen precargados y no se editan allí.
-3. Completa datos profesionales y contraseña. Una vez que inicia sesión, puede agregar su logotipo desde Perfil.
+3. Completa datos profesionales y contraseña. Puede seleccionar un logotipo opcional: permanece local como vista previa hasta pulsar Finalizar; el servidor lo guarda al completar el registro. También puede cambiarlo después desde Perfil o Impresión.
 4. Crear mi cuenta finaliza el registro y vuelve al login con «Tu cuenta ha sido creada».
 5. Inicia sesión con su correo y contraseña. Con registro completo entra al Calendario; incompleto vuelve a completar perfil.
 
@@ -39,7 +39,7 @@ Fuentes revisadas: [rutas](src/app/app.routes.ts), [menú](src/app/shared/compon
 | Consultorio(s) | Obligatorio, texto |
 | Contraseña | Obligatoria; mínimo ocho caracteres, mayúscula, minúscula, número y símbolo |
 | Confirmar contraseña | Debe coincidir |
-| Logotipo | En registro por invitación se agrega posteriormente desde Perfil; el formulario público no sube archivos |
+| Logotipo | Opcional durante el registro: PNG/JPG/JPEG/SVG hasta 1 MB. Selección local; guardado por servidor al confirmar la invitación. Activa el logo personalizado compartido con sus asistentes y pacientes |
 
 La invitación tiene siete días de vigencia desde su emisión y se usa para completar una sola cuenta. El registro valida el enlace antes de mostrar el formulario; si caducó, fue usado o reemplazado, solicita una nueva invitación al Administrador. Reenviar invalida el enlace previo y conserva el mismo pendiente. Enlaces antiguos solo con correo no permiten completar registro. Crear mi cuenta se bloquea con errores, formulario intacto o solicitud activa.
 
@@ -933,7 +933,7 @@ La ausencia de mensajes de error al cargar puede confundirse con ausencia de dat
 | Contexto | Reglas comprobadas / límites |
 |---|---|
 | Acceso/recuperación | Correo válido, contraseña requerida; nueva contraseña fuerte y confirmación iguales |
-| Registro Doctor | Diez dígitos de teléfono, cédula/consultorio/sexo requeridos; invitación no sube logo, se agrega después desde Perfil |
+| Registro Doctor | Diez dígitos de teléfono, cédula/consultorio/sexo requeridos; logo opcional con preview local y guardado por servidor al finalizar |
 | Perfil Doctor | Nombre requerido, correo fijo; validaciones más permisivas que registro |
 | Alta niño | Nombre/nacimiento no futuro/correo/ambos tutores/teléfono requeridos; diez dígitos; secundario opcional válido |
 | Completar niño | Antecedentes Sí/No, descripciones si Sí; medidas positivas, PC opcional; ambos tutores/correo principal/teléfono requeridos; selección real en Recomendado por |
@@ -980,7 +980,7 @@ Editar perfil no equivale a editar el expediente del niño ni la cuenta de un as
 
 - [ ] Agendar: paciente elegido, texto editado con selección retirada y mensaje de elegir resultado; desktop/mobile.
 
-- [ ] Registro Doctor por invitación sin upload y con indicación de agregar logotipo desde Perfil: desktop/mobile.
+- [ ] Registro Doctor por invitación con logo opcional, preview local, guardado al finalizar y reintento ante fallo: desktop/mobile.
 - [ ] Enlace caducado, usado o inválido y acción Ir a iniciar sesión, usando datos ficticios.
 - [ ] Panel Reenviar invitación de Asistente con identidad de lectura, aviso de siete días y reintento/copia: desktop/mobile; enlace ficticio o invalidado.
 
