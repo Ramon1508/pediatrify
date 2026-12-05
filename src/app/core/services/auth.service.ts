@@ -1,5 +1,5 @@
 import { Injectable, inject, NgZone, OnDestroy } from '@angular/core';
-import { Auth, User, signInWithEmailAndPassword, signInWithCustomToken, signOut, onAuthStateChanged,
+import { Auth, User, signInWithEmailAndPassword, signInWithCustomToken, signOut, onIdTokenChanged,
   RecaptchaVerifier, linkWithPhoneNumber, ConfirmationResult, updatePassword } from 'firebase/auth';
 import { doc, onSnapshot, Unsubscribe } from 'firebase/firestore';
 import { Router } from '@angular/router';
@@ -30,6 +30,8 @@ export class AuthService implements OnDestroy {
   private authUnsubscribe?: Unsubscribe;
   private authorityListeners: Unsubscribe[] = [];
   private epoch = 0;
+  private tokenRevision = 0;
+  private checkingToken = false;
   private refreshGeneration = 0;
   private authenticating = false;
   private transitions: Promise<void> = Promise.resolve();
@@ -60,16 +62,67 @@ export class AuthService implements OnDestroy {
     // Cached profiles/passwords never establish identity.
     sessionStorage.removeItem('pediatrify_session');
     sessionStorage.removeItem('pediatrify_patient_activity');
-    this.authUnsubscribe = onAuthStateChanged(this.auth, user => {
-      if (this.authenticating || this.closingPromise || this.destroyed || this.isPatient) return;
-      const epoch = ++this.epoch;
-      this.clearLocal(false);
-      void this.restoreFirebaseSession(user, epoch).finally(() => this.resolveReady());
+    this.authUnsubscribe = onIdTokenChanged(this.auth, user => {
+      if (this.destroyed || this.isPatient) return;
+      // Invalidate pending verification immediately, including same-UID changes
+      // received from another tab. onAuthStateChanged does not report those.
+      const revision = ++this.tokenRevision;
+      if (this.authenticating || this.closingPromise) return;
+      void this.onFirebaseTokenChanged(user, revision);
     });
   }
   private get auth(): Auth { return this.firebase.auth; }
 
-  private async restoreFirebaseSession(user: User | null, epoch: number): Promise<void> {
+  private async onFirebaseTokenChanged(user: User | null, revision: number): Promise<void> {
+    if (this.restoreRetry !== null) clearTimeout(this.restoreRetry);
+    this.restoreRetry = null;
+    this.checkingToken = true;
+    try {
+      if (user) {
+        try {
+          const token = await user.getIdTokenResult();
+          if (revision !== this.tokenRevision || this.destroyed || this.authenticating || this.closingPromise) return;
+          const sessionId = token.claims['clinicSessionId'];
+          if (typeof sessionId !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(sessionId)) {
+            // Another tab can be between password login and custom-token
+            // exchange. This token grants no clinic access. Do not sign it
+            // out or call session endpoints, which would interrupt that login.
+            ++this.epoch;
+            this.clearLocal(false);
+            if (window.location.pathname === '/app' || window.location.pathname.startsWith('/app/')) {
+              await this.router.navigate(['/login']);
+            }
+            return;
+          }
+          if (this.session && user.uid === this.gateway.principal()?.authUid && sessionId === this.gateway.lease()?.id) return;
+        } catch (error) {
+          if (revision !== this.tokenRevision || this.destroyed) return;
+          if (this.isTemporaryVerificationFailure(error)) {
+            this.restoreRetry = setTimeout(() => {
+              this.restoreRetry = null;
+              if (revision === this.tokenRevision && !this.destroyed) void this.onFirebaseTokenChanged(user, revision);
+            }, 3000);
+            return;
+          }
+        }
+      }
+      if (revision !== this.tokenRevision || this.destroyed || this.authenticating || this.closingPromise) return;
+      if (!user && this.session) {
+        console.warn('[AuthService] Cierre automático de sesión', { reason: 'firebase:auth-state-cleared' });
+      }
+      const epoch = ++this.epoch;
+      this.clearLocal(false);
+      await this.restoreFirebaseSession(user, epoch, revision);
+    } finally {
+      if (revision === this.tokenRevision) {
+        this.checkingToken = false;
+        this.scheduleInactivity();
+        this.resolveReady();
+      }
+    }
+  }
+
+  private async restoreFirebaseSession(user: User | null, epoch: number, revision = this.tokenRevision): Promise<void> {
     if (!user) {
       sessionStorage.removeItem(this.ACTIVITY_KEY);
       if ((window.location.pathname === '/app' || window.location.pathname.startsWith('/app/')) &&
@@ -79,16 +132,16 @@ export class AuthService implements OnDestroy {
     try {
       const result = await this.gateway.loadSession();
       if (result.session.type === 'patient') throw new Error('Ingresa nuevamente al portal de pacientes.');
-      if (epoch !== this.epoch || this.destroyed || this.auth.currentUser?.uid !== user.uid) return;
+      if (epoch !== this.epoch || revision !== this.tokenRevision || this.destroyed || this.auth.currentUser?.uid !== user.uid) return;
       const activity = this.readActivity(result);
       if (activity === null) { await this.endSession(false, true, 'restore:missing-or-expired-device-activity'); return; }
       this.establish(result, activity);
     } catch (failure) {
-      if (epoch === this.epoch && !this.destroyed) {
+      if (epoch === this.epoch && revision === this.tokenRevision && !this.destroyed) {
         if (this.isTemporaryVerificationFailure(failure)) {
           this.restoreRetry = setTimeout(() => {
             this.restoreRetry = null;
-            if (epoch === this.epoch && !this.destroyed) void this.restoreFirebaseSession(user, epoch);
+            if (epoch === this.epoch && revision === this.tokenRevision && !this.destroyed) void this.restoreFirebaseSession(user, epoch, revision);
           }, 3000);
           return;
         }
@@ -167,7 +220,7 @@ export class AuthService implements OnDestroy {
     catch { sessionStorage.removeItem(this.ACTIVITY_KEY); }
   }
   private checkInactivity(): boolean {
-    if (!this.session || this.lastActivityAt === null) return false;
+    if (this.checkingToken || !this.session || this.lastActivityAt === null) return false;
     const elapsed = Date.now() - this.lastActivityAt;
     if (elapsed < 0 || elapsed >= this.IDLE_MS) {
       void this.endSession(this.isPatient, true, elapsed < 0 ? 'activity:clock-moved-backward' : 'activity:one-hour-idle');
@@ -183,11 +236,12 @@ export class AuthService implements OnDestroy {
   private async touchSession(): Promise<void> {
     if (this.heartbeatPending || Date.now() - this.heartbeatAt < 30_000 || !this.session) return;
     const epoch = this.epoch;
+    const revision = this.tokenRevision;
     const lease = this.gateway.lease();
     this.heartbeatPending = true;
     try {
       const result = await this.gateway.call<{ updated: boolean; expiresAt: number }>('touchClinicSession', {});
-      if (epoch === this.epoch) {
+      if (epoch === this.epoch && revision === this.tokenRevision) {
         this.heartbeatAt = Date.now();
         if (lease && this.gateway.lease()?.id === lease.id && result?.updated === true &&
             Number.isFinite(result.expiresAt) && result.expiresAt > lease.expiresAt) {
@@ -196,7 +250,7 @@ export class AuthService implements OnDestroy {
         }
       }
     } catch (failure) {
-      if (epoch === this.epoch && ['functions/permission-denied', 'functions/unauthenticated'].includes((failure as { code?: string }).code ?? '')) {
+      if (epoch === this.epoch && revision === this.tokenRevision && ['functions/permission-denied', 'functions/unauthenticated'].includes((failure as { code?: string }).code ?? '')) {
         await this.endSession(this.isPatient, true, this.verificationFailureReason('heartbeat', failure));
       }
     } finally { this.heartbeatPending = false; }
@@ -204,14 +258,15 @@ export class AuthService implements OnDestroy {
   private async refreshSession(): Promise<void> {
     if (!this.checkInactivity()) return;
     const epoch = this.epoch;
+    const revision = this.tokenRevision;
     const refresh = ++this.refreshGeneration;
     try {
       const result = await this.gateway.loadSession();
-      if (epoch !== this.epoch || refresh !== this.refreshGeneration || this.destroyed) return;
+      if (epoch !== this.epoch || revision !== this.tokenRevision || refresh !== this.refreshGeneration || this.destroyed) return;
       this.gateway.publish(result);
       this.publishSession(result.session);
     } catch (failure) {
-      if (epoch === this.epoch && refresh === this.refreshGeneration && !this.isTemporaryVerificationFailure(failure)) {
+      if (epoch === this.epoch && revision === this.tokenRevision && refresh === this.refreshGeneration && !this.isTemporaryVerificationFailure(failure)) {
         await this.endSession(this.isPatient, true, this.verificationFailureReason('refresh', failure));
       }
     }
@@ -228,7 +283,7 @@ export class AuthService implements OnDestroy {
     for (const stop of this.authorityListeners.splice(0)) stop();
   }
   private clearLocal(removeActivity = true): void {
-    this.stopTracking(); this.gateway.clear(); this.lastActivityAt = null; this.publishSession(null);
+    this.stopTracking(); this.checkingToken = false; this.gateway.clear(); this.lastActivityAt = null; this.publishSession(null);
     if (removeActivity) sessionStorage.removeItem(this.ACTIVITY_KEY);
   }
   private enqueueTransition<T>(work: () => Promise<T>): Promise<T> {
@@ -251,23 +306,36 @@ export class AuthService implements OnDestroy {
 
   private endSession(patient: boolean, navigate: boolean, reason = 'explicit-logout'): Promise<void> {
     if (this.closingPromise) return this.closingPromise;
-    if (navigate) console.warn('[AuthService] Cierre automático de sesión', { reason });
     const epoch = ++this.epoch;
+    const revision = this.tokenRevision;
+    let resumeCurrentToken = false;
     const patientClose = this.gateway.capturePatientClose();
     this.clearLocal();
     this.authenticating = true;
     this.closingPromise = this.enqueueTransition(async () => {
       try {
+        if (!patientClose && navigate && revision !== this.tokenRevision) {
+          resumeCurrentToken = true;
+          return;
+        }
+        if (navigate) console.warn('[AuthService] Cierre automático de sesión', { reason });
         if (patientClose) await patientClose().catch(() => undefined);
         else await this.gateway.call('touchClinicSession', { close: true }).catch(() => undefined);
-        if (this.auth.currentUser) await signOut(this.auth);
+        if (!patientClose && navigate && revision !== this.tokenRevision) {
+          resumeCurrentToken = true;
+          return;
+        }
+        if (!patientClose && this.auth.currentUser) await signOut(this.auth);
       }
       finally {
         this.authenticating = false;
         this.resolveReady();
-        if (navigate && epoch === this.epoch && !this.destroyed) await this.router.navigate([patient ? '/patient-login' : '/login']);
+        if (navigate && !resumeCurrentToken && epoch === this.epoch && !this.destroyed) await this.router.navigate([patient ? '/patient-login' : '/login']);
       }
-    }).finally(() => { this.closingPromise = null; });
+    }).finally(() => {
+      this.closingPromise = null;
+      if (resumeCurrentToken && !this.destroyed) void this.onFirebaseTokenChanged(this.auth.currentUser, this.tokenRevision);
+    });
     return this.closingPromise;
   }
 
@@ -298,7 +366,8 @@ export class AuthService implements OnDestroy {
     const epoch = ++this.epoch;
     this.authenticating = true; this.clearLocal();
     try {
-      if (this.auth.currentUser) await signOut(this.auth);
+      // The patient portal uses an independent, in-memory bearer. Firebase Auth
+      // is shared by browser tabs and may belong to a Doctor in another tab.
       const result = await this.gateway.call<{ token: string }>('loginClinicPatient', { email: normalizeEmail(email), password });
       if (!result?.token) throw new Error('Credenciales inválidas. Verifica tu correo y contraseña.');
       if (epoch !== this.epoch) throw new Error('La sesión cambió. Inicia sesión nuevamente.');
@@ -308,7 +377,7 @@ export class AuthService implements OnDestroy {
       this.establish(verified, Date.now());
       return verified.session.patient;
     } catch (error) {
-      if (epoch === this.epoch) { this.clearLocal(); await signOut(this.auth).catch(() => undefined); }
+      if (epoch === this.epoch) this.clearLocal();
       throw error;
     } finally { this.authenticating = false; this.resolveReady(); }
     });
@@ -336,7 +405,7 @@ export class AuthService implements OnDestroy {
     await this.confirmationResult.confirm(code); this.confirmationResult = null; return true;
   }
   get currentPatientLoginEmail(): string | null { return this.session?.type === 'patient' ? this.session.loginEmail ?? null : null; }
-  get currentUserUid(): string | null { return this.auth.currentUser?.uid ?? null; }
+  get currentUserUid(): string | null { return this.isPatient ? null : this.auth.currentUser?.uid ?? null; }
   get session(): SessionUser { return this.sessionSubject.value; }
   get currentDoctor(): AppUser | null { return this.session?.type === 'doctor' ? this.session.user : null; }
   get currentPatient(): Patient | null { return this.session?.type === 'patient' ? this.session.patient : null; }

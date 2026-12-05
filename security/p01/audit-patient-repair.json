@@ -1,0 +1,5 @@
+{
+  "score": 5,
+  "summary": "Auditoría local del cambio mínimo en firestore.rules y del recibo privado de reparación: lectura de citas limitada al equipo del Doctor activo, sin rama SDK para pacientes ni función family inexistente. Autoridad obtenida de principal, lease y perfiles protegidos; el paciente usa exclusivamente el portal de servidor. No hay nuevas escrituras cliente, autoasignación de rol ni grants para recibos de reparación. La única actualización cliente sigue limitada al indicador read de una notificación propia, con identidad, campos, tipos y tamaños validados. El procedimiento de reparación usa Admin SDK de operador, valida propietario/versiones/bajas y guarda credencial, reserva y proyecciones atómicamente; su seguridad adicional se prueba en el emulador. El resultado no certifica un despliegue nuevo de reglas ni autoriza su publicación.",
+  "findings": []
+}

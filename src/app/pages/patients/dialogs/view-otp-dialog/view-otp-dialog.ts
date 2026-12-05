@@ -40,6 +40,8 @@ export class ViewOtpDialog {
   }
 
   protected async load(): Promise<void> {
+    console.log('Loading OTP for patient', this.patientId);
+    console.log('AAAA')
     if (!this.patientId || this.closed) return;
     const version = ++this.requestVersion;
     this.password.set('');

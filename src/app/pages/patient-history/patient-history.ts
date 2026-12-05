@@ -1,4 +1,4 @@
-import { Component, inject, signal, computed, OnInit, OnDestroy, ChangeDetectionStrategy, afterNextRender, ViewChild, ElementRef } from '@angular/core';
+import { Component, DestroyRef, inject, signal, computed, OnInit, OnDestroy, ChangeDetectionStrategy, afterNextRender, ViewChild, ElementRef } from '@angular/core';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { DomSanitizer, SafeHtml } from '@angular/platform-browser';
 import { Subscription, firstValueFrom } from 'rxjs';
@@ -9,8 +9,6 @@ import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { MatTabsModule } from '@angular/material/tabs';
 import { MatSelectModule } from '@angular/material/select';
 import { MatFormFieldModule } from '@angular/material/form-field';
-import { PatientRepository } from '../../core/repositories/patient.repository';
-import { AppointmentRepository } from '../../core/repositories/appointment.repository';
 import { ClinicalRecordRepository } from '../../core/repositories/clinical-record.repository';
 import { Patient } from '../../core/models/user';
 import { ClinicalRecord } from '../../core/models/clinical-record';
@@ -22,7 +20,7 @@ import { AlertService } from '../../core/services/alert.service';
 import { PatientStore } from '../../core/store/patient.store';
 import { CascadeService } from '../../core/services/cascade.service';
 import { UserRepository } from '../../core/repositories/user.repository';
-import { AppointmentDialog } from '../calendar/dialogs/appointment-dialog/appointment-dialog';
+import { AppointmentDialogService } from '../../shared/services/appointment-dialog.service';
 import { EditPatientDialog } from '../patients/dialogs/edit-patient-dialog/edit-patient-dialog';
 import { CompleteProfileDialog } from '../patients/dialogs/complete-profile-dialog/complete-profile-dialog';
 import { ConfirmDialog, ConfirmDialogData } from '../../shared/components/confirm-dialog/confirm-dialog';
@@ -31,7 +29,6 @@ import { PatientHistoryCard } from './components/patient-history-card/patient-hi
 import { GrowthCharts } from './components/growth-charts/growth-charts';
 import { FirebaseService } from '../../core/firebase/firebase.service';
 import { resolveLogoUrl } from '../../core/utils/logo-utils';
-import { buildAvailabilityFromUser } from '../../core/utils/availability';
 import { formatLocalDate } from '../../core/utils/date-utils';
 import { DEFAULT_LOGO_URL } from '../../core/config/brand';
 
@@ -97,8 +94,8 @@ function formatAge(birth: Date, target: Date): string {
 export class PatientHistory implements OnInit, OnDestroy {
   private route = inject(ActivatedRoute);
   private dialog = inject(MatDialog);
-  private patientRepo = inject(PatientRepository);
-  private appointmentRepo = inject(AppointmentRepository);
+  private readonly appointmentDialogs = inject(AppointmentDialogService);
+  private readonly destroyRef = inject(DestroyRef);
   private clinicalRepo = inject(ClinicalRecordRepository);
   private authService = inject(AuthService);
   private alert = inject(AlertService);
@@ -362,44 +359,8 @@ export class PatientHistory implements OnInit, OnDestroy {
   }
 
   protected async openNewAppointment() {
-    const patientId = this.route.snapshot.paramMap.get('patientId')!;
-    const doctor = this.authService.currentDoctor;
-    if (doctor?.role !== 'doctor' || !doctor.uid) return;
-    const allPatients = (await this.patientRepo.getPatientsByDoctor(doctor.uid))
-      .filter((patient) => patient.doctorId === doctor.uid);
-    if (!allPatients.some((patient) => patient.id === patientId)) {
-      this.alert.error({ message: 'Selecciona un paciente asignado a tu consultorio para agendar la consulta.', duration: 5000 });
-      return;
-    }
-
-    const doctorUser = (await this.userRepo.getUser(doctor.uid)) as any;
-    const availability = buildAvailabilityFromUser(doctorUser);
-    const consultationDuration = doctorUser?.consultationDuration ?? 30;
-    const existingAppointments = (await this.appointmentRepo.getAllByDoctor(doctor.uid)).filter(
-      (appointment) => appointment.status !== 'cancelled' && !appointment.disabled
-    );
-
-    const dialogRef = this.dialog.open(AppointmentDialog, {
-      width: '400px',
-      disableClose: false,
-      panelClass: 'right-panel',
-    });
-    dialogRef.componentInstance.setData({
-      allPatients,
-      selectedDoctorId: doctor.uid,
-      editingAppointment: null,
-      timeSegmentsByDay: availability.timeSegmentsByDay,
-      consultationDuration,
-      existingAppointments,
-      doctorName: doctor.name,
-      doctorEmail: doctor.email,
-    });
-    dialogRef.componentInstance.lockPatient(patientId);
-    dialogRef.afterClosed().subscribe((result) => {
-      if (result) {
-        this.alert.success({ message: 'Cita agendada', duration: 3000 });
-      }
-    });
+    const patientId = this.route.snapshot.paramMap.get('patientId');
+    if (patientId) await this.appointmentDialogs.openForDoctor({ lockedPatientId: patientId, origin: this.destroyRef });
   }
 
   protected openAddEntry() {

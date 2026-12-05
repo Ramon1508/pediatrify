@@ -25,6 +25,7 @@ import { ClinicClockService } from '../../core/services/clinic-clock.service';
 import { dateStringToLocalDate, dateToString } from '../../core/utils/date-utils';
 import { AppointmentDetailCard } from '../../shared/components/appointment-detail-card/appointment-detail-card';
 import { AppointmentDialog } from './dialogs/appointment-dialog/appointment-dialog';
+import { AppointmentDialogService } from '../../shared/services/appointment-dialog.service';
 import { SettingsDialog, SettingsData, SettingsSaveResult } from './dialogs/settings-dialog/settings-dialog';
 import { buildAvailabilityFromUser } from '../../core/utils/availability';
 
@@ -71,6 +72,7 @@ export class Calendar implements OnInit, OnDestroy {
   private alert = inject(AlertService);
   private notifications = inject(NotificationService);
   private dialog = inject(MatDialog);
+  private readonly appointmentDialogs = inject(AppointmentDialogService);
   private cdr = inject(ChangeDetectorRef);
   private focusService = inject(CalendarFocusService);
   private router = inject(Router);
@@ -88,8 +90,10 @@ export class Calendar implements OnInit, OnDestroy {
   private associationVersion = 0;
   private destroyed = false;
   private doctorAssociationSub: Subscription | null = null;
+  private assistantPatientsSub: Subscription | null = null;
   private assistantSessionSub: Subscription | null = null;
   private associationDialogs = new Set<{ close(): void }>();
+  private assistantAppointmentDialogs = new Set<AppointmentDialog>();
   private patientAppointmentDialogs = new Map<AppointmentDialog, string | undefined>();
 
   readonly dayNames = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
@@ -482,6 +486,9 @@ export class Calendar implements OnInit, OnDestroy {
     this.appointmentSub = null;
     this.doctorAssociationSub?.unsubscribe();
     this.doctorAssociationSub = null;
+    this.assistantPatientsSub?.unsubscribe();
+    this.assistantPatientsSub = null;
+    this.assistantAppointmentDialogs.clear();
     this.focusSub?.unsubscribe();
     this.focusSub = null;
     this.selectedDoctorId.set('');
@@ -545,13 +552,9 @@ export class Calendar implements OnInit, OnDestroy {
       this.doctorAssociationSub = watch;
       await this.reloadPatients();
       if (this.destroyed || version !== this.associationVersion || !this.canUseAssociation()) return;
+      this.watchAssistantPatients(doctorId, version);
       await this.loadDoctorData(doctorId, undefined, doctor);
       if (!this.canUseAssociation()) return;
-      if (history.state?.openAppointment) {
-        this.openSideAppointment();
-        const { openAppointment: _openAppointment, ...navigationState } = history.state;
-        history.replaceState(navigationState, '');
-      }
       this.focusSub = this.focusService.target$.subscribe((focus) => {
         if (!focus || !this.canUseAssociation()) return;
         this.focusService.clear();
@@ -560,6 +563,29 @@ export class Calendar implements OnInit, OnDestroy {
     } catch {
       if (!this.destroyed && version === this.associationVersion) this.clearAssistantCalendar('error');
     }
+  }
+
+  private watchAssistantPatients(doctorId: string, version: number): void {
+    this.assistantPatientsSub?.unsubscribe();
+    const isCurrent = () => !this.destroyed && version === this.associationVersion
+      && this.canUseAssociation() && this.selectedDoctorId() === doctorId;
+    const apply = (patients: Patient[]) => {
+      if (!isCurrent()) return;
+      const ownPatients = patients.filter(patient => patient.doctorId === doctorId);
+      this.allPatients.set(ownPatients);
+      for (const dialog of this.assistantAppointmentDialogs) dialog.setPatients(ownPatients);
+      this.cdr.markForCheck();
+    };
+    // Assistants read the protected patientDirectory projection through the
+    // repository, scoped to their verified Doctor, never private clinical data.
+    this.assistantPatientsSub = this.patientRepo.watchPatientsByDoctor(doctorId).subscribe({
+      next: apply,
+      error: () => {
+        if (!isCurrent()) return;
+        apply([]);
+        this.alert.error({ message: 'No fue posible cargar los pacientes de esta agenda. Intenta abrir la página nuevamente.', duration: 5000 });
+      },
+    });
   }
 
   protected async retryAssistantAccess() {
@@ -729,12 +755,6 @@ export class Calendar implements OnInit, OnDestroy {
 
     await this.loadDoctorData(doctorId);
 
-    if (history.state?.openAppointment) {
-      this.openSideAppointment();
-      const { openAppointment: _openAppointment, ...navigationState } = history.state;
-      history.replaceState(navigationState, '');
-    }
-
     this.focusSub = this.focusService.target$.subscribe((focus) => {
       if (!focus) return;
       this.focusService.clear();
@@ -819,7 +839,9 @@ export class Calendar implements OnInit, OnDestroy {
     this.destroyed = true;
     this.associationVersion++;
     this.doctorAssociationSub?.unsubscribe();
+    this.assistantPatientsSub?.unsubscribe();
     this.assistantSessionSub?.unsubscribe();
+    this.assistantAppointmentDialogs.clear();
     this.closeAssociationDialogs();
     this.patientAppointmentDialogs.clear();
     if (this.appointmentSub) {
@@ -907,13 +929,6 @@ export class Calendar implements OnInit, OnDestroy {
 
   private openAppointmentDialog(editingAppointment?: Appointment | null, prefill?: { date: Date; slot: TimeSlot }) {
     if (!this.selectedDoctorId() || !this.canUseAssociation()) return;
-    const dialogRef = this.dialog.open(AppointmentDialog, {
-      width: '400px',
-      disableClose: false,
-      panelClass: 'right-panel',
-    });
-    const instance = dialogRef.componentInstance;
-    this.trackAssociationDialog(dialogRef);
     const patient = this.patientMode() ? this.authService.currentPatient : null;
     const patients = this.patientMode() ? this.patientChildren() : this.allPatients();
 
@@ -929,30 +944,27 @@ export class Calendar implements OnInit, OnDestroy {
       availableDays: this.patientMode() ? this.availableDaysSignal() : [],
       occupiedSlots: this.patientMode() ? this.patientOccupiedSlotsExcept(editingAppointment?.id) : [],
     };
-    if (prefill) {
-      const dateStr = this.formatDate(prefill.date);
-      const timeStr = `${prefill.slot.hour.toString().padStart(2, '0')}:${prefill.slot.minute.toString().padStart(2, '0')}`;
-      instance.setData({ ...baseData, editingAppointment: null });
-      instance.setPrefill(dateStr, timeStr);
-    } else if (editingAppointment) {
-      instance.setData({ ...baseData, editingAppointment });
-    } else {
-      instance.setData({ ...baseData, editingAppointment: null });
-    }
+    const kids = this.patientMode() ? this.patientChildren() : [];
+    const dialogRef = this.appointmentDialogs.open({ ...baseData, editingAppointment: prefill ? null : editingAppointment ?? null }, {
+      prefill: prefill ? { date: this.formatDate(prefill.date),
+        time: prefill.slot.hour.toString().padStart(2, '0') + ':' + prefill.slot.minute.toString().padStart(2, '0') } : undefined,
+      hideAddPatient: this.patientMode(),
+      lockedPatientId: this.patientMode() && kids.length === 1 ? kids[0].id : undefined,
+    });
+    if (!dialogRef) return;
+    const instance = dialogRef.componentInstance;
+    this.trackAssociationDialog(dialogRef);
+    if (this.assistantUid) this.assistantAppointmentDialogs.add(instance);
     if (this.patientMode()) {
       this.patientAppointmentDialogs.set(instance, editingAppointment?.id);
-      instance.hideAddPatient.set(true);
-      const kids = this.patientChildren();
-      if (kids.length === 1) {
-        instance.lockPatient(kids[0].id);
-      }
     }
 
     dialogRef.afterClosed().subscribe(async (result) => {
+      this.assistantAppointmentDialogs.delete(instance);
       this.patientAppointmentDialogs.delete(instance);
       if (this.destroyed || !this.canUseAssociation()) return;
       // A patient may have been created even if the appointment was closed without saving.
-      if (!this.patientMode()) await this.reloadPatients();
+      if (!this.patientMode() && !this.assistantUid) await this.reloadPatients();
       if (result) {
         this.cdr.markForCheck();
       }

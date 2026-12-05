@@ -10,6 +10,13 @@ import { ClinicGatewayService, ClinicPatientCreation, clinicFields } from '../se
 const BASIC_FIELDS = ['name', 'lastName', 'birthDate', 'email', 'secondaryEmail', 'fatherName', 'motherName', 'phone', 'secondaryPhone', 'referredBy'];
 const PATIENT_FIELDS = [...BASIC_FIELDS, 'bloodType', 'birthWeight', 'birthHeight', 'headCircumference', 'sex', 'birthMethod', 'hasAllergies', 'allergies', 'hasBeenHospitalized', 'hospitalizationReason', 'hasDisease', 'diseaseDescription', 'takesMedication', 'medicationDescription', 'vaccinationRecord', 'profileComplete'];
 
+/** Form input accepts decimal text; the persisted Patient model remains numeric. */
+type PatientWrite = Omit<Partial<Patient>, 'birthWeight' | 'birthHeight' | 'headCircumference'> & {
+  birthWeight?: number | string | null;
+  birthHeight?: number | string | null;
+  headCircumference?: number | string | null;
+};
+
 @Injectable({ providedIn: 'root' })
 export class PatientRepository {
   private firebase = inject(FirebaseService);
@@ -44,10 +51,29 @@ export class PatientRepository {
       vaccinationRecord: this.normalizeVaccinationRecord(data.vaccinationRecord) };
   }
 
-  private normalizePatientDates(data: Partial<Patient>): Partial<Patient> {
-    const normalized = { ...data };
+  private normalizePatientData(data: PatientWrite): Partial<Patient> {
+    const { birthWeight: _weight, birthHeight: _height, headCircumference: _circumference, ...fields } = data;
+    const normalized: Partial<Patient> = { ...fields };
     if ('birthDate' in data) normalized.birthDate = dateToString(data.birthDate);
     if ('vaccinationRecord' in data) normalized.vaccinationRecord = this.normalizeVaccinationRecord(data.vaccinationRecord);
+    // Decimal text inputs use DefaultValueAccessor and therefore produce strings,
+    // regardless of the FormControl's TypeScript annotation. P01 requires numbers.
+    for (const field of ['birthWeight', 'birthHeight', 'headCircumference'] as const) {
+      const value: unknown = data[field];
+      if (value === undefined) continue;
+      if (field === 'headCircumference' && (value === null || value === '')) {
+        normalized.headCircumference = null;
+        continue;
+      }
+      if ((typeof value !== 'number' && (typeof value !== 'string' || !/^\d+(\.\d+)?$/.test(value))) ||
+          !Number.isFinite(Number(value)) || Number(value) <= 0) {
+        throw new Error('Ingresa medidas de nacimiento con números positivos.');
+      }
+      normalized[field] = Number(value);
+    }
+    for (const field of ['email', 'secondaryEmail'] as const) {
+      if (typeof normalized[field] === 'string') normalized[field] = normalizeEmail(normalized[field]);
+    }
     return normalized;
   }
 
@@ -64,13 +90,16 @@ export class PatientRepository {
   async createPatient(operationId: string, data: Partial<Patient>, confirmedDuplicates: ('email' | 'name')[] = []): Promise<ClinicPatientCreation> {
     if ('otpPassword' in data) throw new Error('La contraseña se genera únicamente en el servidor.');
     return this.gateway.call<ClinicPatientCreation>('createClinicPatient', {
-      operationId, patient: clinicFields(this.normalizePatientDates(data), BASIC_FIELDS), confirmedDuplicates,
+      operationId, patient: clinicFields(this.normalizePatientData(data), BASIC_FIELDS), confirmedDuplicates,
     });
   }
 
-  async updatePatient(id: string, data: Partial<Patient>): Promise<void> {
+  /** Returns only the normalized patch acknowledged by the protected operation. */
+  async updatePatient(id: string, data: PatientWrite): Promise<Partial<Patient>> {
     if ('otpPassword' in data) throw new Error('Usa la renovación autorizada de contraseña.');
-    await this.gateway.mutate('patient.update', id, clinicFields(this.normalizePatientDates(data), PATIENT_FIELDS));
+    const changes = clinicFields(this.normalizePatientData(data), PATIENT_FIELDS) as Partial<Patient>;
+    await this.gateway.mutate('patient.update', id, changes);
+    return changes;
   }
 
   async deletePatient(id: string): Promise<void> { await this.gateway.mutate('patient.delete', id); }

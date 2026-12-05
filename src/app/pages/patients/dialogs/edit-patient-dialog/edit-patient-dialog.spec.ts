@@ -33,7 +33,7 @@ describe('EditPatientDialog', () => {
     otpPassword: '123456',
   };
 
-  const patientRepo = { updatePatient: vi.fn().mockResolvedValue(undefined), getAllPatients: vi.fn(), getPatientsByDoctor: vi.fn().mockResolvedValue([]) };
+  const patientRepo = { updatePatient: vi.fn().mockImplementation(async (_id, data) => data), getAllPatients: vi.fn(), getPatientsByDoctor: vi.fn().mockResolvedValue([]) };
   const alertService = { success: vi.fn(), error: vi.fn(), warning: vi.fn() };
   const snackBar = { open: vi.fn() };
   const dialogRef = { close: vi.fn() };
@@ -113,6 +113,20 @@ describe('EditPatientDialog', () => {
     initComponent(component);
     expect(component.form.value.fullName).toBe('Juan Pérez');
     expect(component.form.value.bloodType).toBe('O+');
+  });
+
+  it.each([null, ''])('keeps birth head circumference optional in edit mode (%j)', async value => {
+    const { fixture, component } = createFixture();
+    initComponent(component);
+    component.switchToEdit();
+    component.form.controls.headCircumference.setValue(value);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    const input = fixture.nativeElement.querySelector('input[formControlName="headCircumference"]') as HTMLInputElement;
+    expect(component.form.controls.headCircumference.valid).toBe(true);
+    expect(component.form.valid).toBe(true);
+    expect(input.required).toBe(false);
+    expect(input.closest('mat-form-field')?.querySelector('mat-label')?.textContent).toContain('(opcional)');
   });
 
   it('starts in readOnly mode', () => {

@@ -96,6 +96,27 @@
   width: 100%;
 }
 
+.access-hint {
+  font: 400 14px/20px Roboto, sans-serif;
+  color: #49454f;
+}
+
+.access-data {
+  font: 400 14px/20px Roboto, sans-serif;
+  dt { margin-top: 12px; font-weight: 500; }
+  dd { margin: 4px 0 0; overflow-wrap: anywhere; }
+}
+
+.access-password {
+  font: 500 18px/24px monospace;
+  letter-spacing: 1px;
+}
+
+.modal-feedback {
+  padding: 0 24px;
+  flex-shrink: 0;
+}
+
 .patient-form {
   display: flex;
   flex-direction: column;

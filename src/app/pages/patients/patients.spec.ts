@@ -4,13 +4,17 @@ import { todayClinicDateString } from '../../core/utils/clinic-time';
 import { NoopAnimationsModule } from '@angular/platform-browser/animations';
 import { of, Subject, throwError } from 'rxjs';
 import { Patients } from './patients';
+import { AppointmentDialog } from '../calendar/dialogs/appointment-dialog/appointment-dialog';
+import { UserRepository } from '../../core/repositories/user.repository';
 import { PatientRepository } from '../../core/repositories/patient.repository';
 import { AppointmentRepository } from '../../core/repositories/appointment.repository';
 import { ClinicalRecordRepository } from '../../core/repositories/clinical-record.repository';
+import { AuditRepository } from '../../core/repositories/audit.repository';
 import { AlertService } from '../../core/services/alert.service';
 import { AuthService } from '../../core/services/auth.service';
 import { EmailService } from '../../core/services/email.service';
 import { PatientAccessService } from '../../core/services/patient-access.service';
+import { StaffDeletionService } from '../../core/services/staff-deletion.service';
 import { NotificationService } from '../../core/services/notification.service';
 import { MatDialog } from '@angular/material/dialog';
 import { provideNativeDateAdapter } from '@angular/material/core';
@@ -47,6 +51,9 @@ describe('Patients', () => {
     dialogRefMock = {
       afterClosed: () => of(null),
       componentInstance: {
+        setData: vi.fn(),
+        lockPatient: vi.fn(),
+        setOccupiedSlots: vi.fn(),
         setPatients: vi.fn(),
         setEditData: vi.fn(),
         setPatient: vi.fn(),
@@ -61,7 +68,7 @@ describe('Patients', () => {
       createPatient: vi.fn(),
       updatePatient: vi.fn(),
       deletePatient: vi.fn(),
-      getPatientsByDoctor: vi.fn().mockResolvedValue([]),
+      getPatientsByDoctor: vi.fn().mockResolvedValue(mockPatients),
       deletePatients: vi.fn().mockResolvedValue(undefined),
     } as any;
     const alertSpy = { success: vi.fn(), error: vi.fn() } as any;
@@ -87,8 +94,11 @@ describe('Patients', () => {
       providers: [
         provideNativeDateAdapter(),
         { provide: PatientRepository, useValue: repoSpy },
+        { provide: UserRepository, useValue: { getUser: vi.fn().mockResolvedValue({uid:'doc1',role:'doctor',name:'Doctor',profileComplete:true}) } },
         { provide: AppointmentRepository, useValue: apptRepoSpy },
         { provide: ClinicalRecordRepository, useValue: clinicalRepoSpy },
+        { provide: AuditRepository, useValue: {} },
+        { provide: StaffDeletionService, useValue: { deleteStaff: vi.fn() } },
         { provide: AlertService, useValue: alertSpy },
         { provide: AuthService, useValue: authSpy },
         { provide: EmailService, useValue: emailSpy },
@@ -190,7 +200,7 @@ describe('Patients', () => {
     expect(el.querySelector('.appointments-empty-state')).toBeNull();
   });
 
-  it('shows the independent appointments empty state and reuses the scheduling flow', () => {
+  it('opens the existing scheduler from Patients without navigating away', async () => {
     (component as any).agendaAppointments.set([]);
     const router = TestBed.inject(Router);
     const navigate = vi.spyOn(router, 'navigate').mockResolvedValue(true);
@@ -204,7 +214,48 @@ describe('Patients', () => {
     expect(el.querySelectorAll('app-patient-card')).toHaveLength(2);
 
     button.click();
-    expect(navigate).toHaveBeenCalledWith(['/app/calendar'], { state: { openAppointment: true } });
+    await fixture.whenStable();
+    expect(navigate).not.toHaveBeenCalled();
+    expect(dialog.open).toHaveBeenCalledWith(AppointmentDialog, expect.objectContaining({panelClass:'right-panel',width:'400px'}));
+  });
+
+  it('closing scheduling leaves the Patients URL unchanged', async () => {
+    const router = TestBed.inject(Router);
+    const navigate = vi.spyOn(router, 'navigate').mockResolvedValue(true);
+    const url = router.url;
+    await (component as any).scheduleAppointment();
+    expect(dialog.open).toHaveBeenCalled();
+    expect(navigate).not.toHaveBeenCalled();
+    expect(router.url).toBe(url);
+  });
+
+  it('updates the origin appointments and patients from live snapshots after scheduling without navigation', async () => {
+    const appts = new Subject<any[]>();
+    const patients = new Subject<any[]>();
+    vi.mocked(appointmentRepo.watchAppointmentsByDoctor).mockReturnValue(appts);
+    vi.mocked(patientRepo.watchPatientsByDoctor).mockReturnValue(patients);
+    await component.ngOnInit();
+    patients.next(mockPatients);
+    const closed = new Subject<boolean>();
+    dialogRefMock.afterClosed = () => closed;
+    const router = TestBed.inject(Router);
+    const navigate = vi.spyOn(router,'navigate').mockResolvedValue(true);
+    await (component as any).scheduleAppointment();
+    appts.next([{...mockAppointments[0],id:'new-consultation',date:TestBed.inject(ClinicClockService).now().date}]);
+    patients.next([...mockPatients,{...mockPatients[0],id:'new-patient'}]);
+    closed.next(true); closed.complete(); fixture.detectChanges();
+    expect((component as any).todayAppointments().map((a:any)=>a.id)).toEqual(['new-consultation']);
+    expect((component as any).patients()).toHaveLength(3);
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
+  it.each(['admin','assistant'])('does not offer the Patients scheduling action to %s', async role => {
+    (TestBed.inject(AuthService) as any).currentDoctor.role = role;
+    const router = TestBed.inject(Router);
+    const navigate = vi.spyOn(router,'navigate').mockResolvedValue(true);
+    await (component as any).scheduleAppointment();
+    expect(dialog.open).not.toHaveBeenCalled();
+    expect(navigate).not.toHaveBeenCalled();
   });
 
   it('changes Consultas del día at clinic midnight without another snapshot (P28)', () => {

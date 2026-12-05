@@ -22,15 +22,9 @@
 
   @if (invitationLink()) {
     <mat-divider />
-    <div class="invitation-box">
-      <p class="invitation-label">Enlace de invitación (un solo uso, válido durante 7 días):</p>
-      <div class="invitation-row">
-        <code class="invitation-link">{{ invitationLink() }}</code>
-        <button mat-icon-button (click)="copyLink()" matTooltip="Copiar" aria-label="Copiar enlace de invitación">
-          <mat-icon>content_copy</mat-icon>
-        </button>
-      </div>
-    </div>
+    <app-copyable-link [link]="invitationLink()"
+      label="Enlace de invitación (un solo uso, válido durante 7 días):"
+      copyLabel="Copiar enlace de invitación" (copyRequested)="copyLink()" />
   }
 </mat-dialog-content>
 

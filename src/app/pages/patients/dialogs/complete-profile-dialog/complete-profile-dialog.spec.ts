@@ -24,7 +24,7 @@ describe('CompleteProfileDialog', () => {
 
   function createFixture() {
     const patientRepo = {
-      updatePatient: vi.fn().mockResolvedValue(undefined),
+      updatePatient: vi.fn().mockImplementation(async (_id, data) => data),
       getAllPatients: vi.fn(),
       getPatientsByDoctor: vi.fn().mockResolvedValue([]),
     };
@@ -85,6 +85,16 @@ describe('CompleteProfileDialog', () => {
   it('pre-fills form with patient data', () => {
     const { component } = createFixture();
     expect(component.form.value.fullName).toBe('Juan Pérez');
+  });
+
+  it.each([null, ''])('keeps birth head circumference optional when completing the profile (%j)', value => {
+    const { component, fixture } = createFixture();
+    component.form.controls.headCircumference.setValue(value);
+    fixture.detectChanges();
+    const input = fixture.nativeElement.querySelector('input[formControlName="headCircumference"]') as HTMLInputElement;
+    expect(component.form.controls.headCircumference.valid).toBe(true);
+    expect(input.required).toBe(false);
+    expect(input.closest('mat-form-field')?.querySelector('mat-label')?.textContent).toContain('(opcional)');
   });
 
   it('shows save button on step 3', async () => {

@@ -123,7 +123,7 @@ Fuentes revisadas: [calendar.html](src/app/pages/calendar/calendar.html), [calen
 
 **Objetivo:** crear una reserva para un paciente existente o darlo de alta mientras se agenda.
 
-**Cómo llegar:** Calendario → Agendar consulta, o pulsar celda disponible; también Pacientes → Ver historial → Datos por consulta → Agendar consulta. El botón Agendar del empty state de consultas del día abre la misma operación en Calendario.
+**Cómo llegar:** Calendario → Agendar consulta, o pulsar celda disponible; también Pacientes → Ver historial → Datos por consulta → Agendar consulta. El botón Agendar del empty state de consultas del día en Pacientes abre directamente el mismo diálogo sobre Pacientes, sin navegar al Calendario. En todas las entradas se conserva la pantalla y URL de origen al agendar o cancelar. Historial mantiene el paciente preseleccionado y no editable; Calendario conserva la fecha/hora de la celda. El drawer lateral de desktop y bottom sheet de mobile usan el panel compartido existente.
 
 **Pasos:**
 
@@ -326,7 +326,7 @@ Las sugerencias familiares pueden completar pareja/correo/teléfono cuando falta
 
 **Acciones:** Añadir paciente guarda; X cierra sin confirmar descarte. En alta embebida, flecha/X vuelve a la cita; guardar vuelve con el niño seleccionado.
 
-**Resultado esperado:** expediente básico y contraseña generada por el sistema. Se intenta enviar el acceso a los correos principal y secundario guardados, una sola vez si coinciden. La alerta de alta no muestra la contraseña: «Paciente creado. Se envió el acceso a los correos guardados.». Para consultarla después, el Doctor usa el menú del paciente → Ver contraseña. No reproducir contraseñas en el manual o screenshots.
+**Resultado esperado:** expediente básico y contraseña generada por el sistema. Se intenta enviar el acceso a los correos principal y secundario guardados, una sola vez si coinciden. Mientras se envía o si falla el correo, el panel conserva enlace de acceso y ambos correos; el Doctor propietario puede consultar la contraseña y usar «Copiar datos de acceso» para compartirlos manualmente. El Asistente ve únicamente enlace/correos, sin contraseña. Una consulta fallida de contraseña tiene reintento propio e independiente del envío. La alerta de alta correcta dice: «Paciente creado. Se envió el acceso a los correos guardados.». Para consultarla después, el Doctor usa el menú del paciente → Ver contraseña. No reproducir contraseñas en el manual o screenshots.
 
 **Validaciones:** requeridos/correos/teléfono; detección de posible duplicado por datos según el padrón recibido. Compartir correo puede ser correcto para hermanos; no equivale automáticamente a duplicar niño.
 

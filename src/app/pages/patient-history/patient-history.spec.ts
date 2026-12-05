@@ -1,6 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 import { signal } from '@angular/core';
-import { ActivatedRoute, convertToParamMap } from '@angular/router';
+import { ActivatedRoute, convertToParamMap, provideRouter, Router } from '@angular/router';
 import { MatDialog } from '@angular/material/dialog';
 import { of } from 'rxjs';
 import { PatientHistory } from './patient-history';
@@ -31,17 +31,18 @@ describe('PatientHistory scoped appointment entry', () => {
     auth = { currentDoctor: { uid: 'doctor-one', role: 'doctor', name: 'Doctor sintético' } };
     route = { snapshot: { paramMap: convertToParamMap({ patientId: own.id }) } };
     dialog = { open: vi.fn().mockReturnValue({
-      componentInstance: { setData: vi.fn(), lockPatient: vi.fn() }, afterClosed: () => of(null),
+      componentInstance: { setData: vi.fn(), lockPatient: vi.fn(), setOccupiedSlots: vi.fn() }, afterClosed: () => of(null),
     }) };
     alert = { error: vi.fn(), success: vi.fn() };
     TestBed.configureTestingModule({
       imports: [PatientHistory],
       providers: [
+        provideRouter([]),
         { provide: ActivatedRoute, useValue: route }, { provide: MatDialog, useValue: dialog },
         { provide: PatientRepository, useValue: repo },
-        { provide: AppointmentRepository, useValue: { getAllByDoctor: vi.fn().mockResolvedValue([]) } },
+        { provide: AppointmentRepository, useValue: { getAllByDoctor: vi.fn().mockResolvedValue([]), watchAppointmentsByDoctor: vi.fn().mockReturnValue(of([])) } },
         { provide: ClinicalRecordRepository, useValue: {} }, { provide: AuditRepository, useValue: {} },
-        { provide: UserRepository, useValue: { getUser: vi.fn().mockResolvedValue({ uid: 'doctor-one' }) } },
+        { provide: UserRepository, useValue: { getUser: vi.fn().mockResolvedValue({ uid: 'doctor-one', role: 'doctor', profileComplete: true }) } },
         { provide: PrintSettingsRepository, useValue: {} }, { provide: AuthService, useValue: auth },
         { provide: AlertService, useValue: alert }, { provide: CascadeService, useValue: {} },
         { provide: FirebaseService, useValue: { storage: {} } },
@@ -51,6 +52,9 @@ describe('PatientHistory scoped appointment entry', () => {
   });
 
   it('loads only scoped patients before locking the profile patient', async () => {
+    const router = TestBed.inject(Router);
+    const navigate = vi.spyOn(router,'navigate');
+    const url = router.url;
     const component = TestBed.createComponent(PatientHistory).componentInstance as any;
     await component.openNewAppointment();
     expect(repo.getPatientsByDoctor).toHaveBeenCalledWith('doctor-one');
@@ -58,6 +62,8 @@ describe('PatientHistory scoped appointment entry', () => {
     const instance = dialog.open.mock.results[0].value.componentInstance;
     expect(instance.setData).toHaveBeenCalledWith(expect.objectContaining({ allPatients: [own], selectedDoctorId: 'doctor-one' }));
     expect(instance.lockPatient).toHaveBeenCalledWith(own.id);
+    expect(dialog.open).toHaveBeenCalledWith(expect.anything(),{width:'400px',disableClose:false,panelClass:'right-panel'});
+    expect(navigate).not.toHaveBeenCalled(); expect(router.url).toBe(url);
   });
 
   it.each(['other-child', 'legacy'])('does not schedule from an out-of-scope profile (%s)', async (patientId) => {

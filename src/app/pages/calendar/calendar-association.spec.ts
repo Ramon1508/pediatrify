@@ -29,10 +29,12 @@ describe('Calendar assistant association (P06)', () => {
   let router: any;
   let ownerChanges: Subject<AppUser | null>;
   let sessions: BehaviorSubject<unknown>;
+  let patientChanges: BehaviorSubject<any[]>;
 
   beforeEach(async () => {
     ownerChanges = new Subject();
     sessions = new BehaviorSubject<unknown>(null);
+    patientChanges = new BehaviorSubject<any[]>([{ id: 'child-test', doctorId: doctor.uid, name: 'Paciente', lastName: 'Inicial' }]);
     auth = {
       currentDoctor: { uid: 'assistant-test', role: 'assistant', createdBy: doctor.uid, profileComplete: true },
       session$: sessions.asObservable(), logout: vi.fn().mockResolvedValue(undefined),
@@ -45,7 +47,10 @@ describe('Calendar assistant association (P06)', () => {
       getUser: vi.fn(async (uid) => uid === 'assistant-test' ? { ...auth.currentDoctor } : doctor),
       watchUser: vi.fn().mockReturnValue(ownerChanges),
     };
-    patients = { getPatientsByDoctor: vi.fn().mockResolvedValue([{ id: 'child-test', doctorId: doctor.uid }]) };
+    patients = {
+      getPatientsByDoctor: vi.fn().mockResolvedValue(patientChanges.value),
+      watchPatientsByDoctor: vi.fn().mockReturnValue(patientChanges.asObservable()),
+    };
     appointments = {
       watchAppointmentsByDoctor: vi.fn().mockReturnValue(of([appointment])),
       watchAppointmentsByUpdatedBy: vi.fn().mockReturnValue(of([appointment])),
@@ -146,6 +151,59 @@ describe('Calendar assistant association (P06)', () => {
     expect(appointments.watchAppointmentsByDoctor).toHaveBeenCalledWith(doctor.uid);
     expect(fixture.nativeElement.querySelector('.calendar-toolbar')).toBeTruthy();
     expect(fixture.nativeElement.querySelector('.mobile-view')).toBeTruthy();
+  });
+
+  it('keeps the assigned doctor patients current after the initial read, without including other doctors', async () => {
+    patients.getPatientsByDoctor.mockResolvedValue([]);
+    await start();
+    const own = { id: 'new-child', doctorId: doctor.uid, name: 'Paciente', lastName: 'Nuevo' };
+    patientChanges.next([own, { ...own, id: 'foreign', doctorId: 'other-doctor' }, { ...own, id: 'unowned', doctorId: undefined }]);
+    expect(patients.watchPatientsByDoctor).toHaveBeenCalledExactlyOnceWith(doctor.uid);
+    expect(component.allPatients()).toEqual([own]);
+    const closed = new Subject();
+    const setData = vi.fn();
+    dialog.open.mockReturnValue({ componentInstance: { setData }, afterClosed: () => closed, close: vi.fn() });
+    component.openSideAppointment();
+    expect(setData).toHaveBeenCalledWith(expect.objectContaining({ selectedDoctorId: doctor.uid, allPatients: [own] }));
+  });
+
+  it('updates the patient choices in an already open scheduling form without resetting its draft', async () => {
+    await start();
+    const closed = new Subject();
+    const setPatients = vi.fn(), setData = vi.fn();
+    dialog.open.mockReturnValue({ componentInstance: { setData, setPatients }, afterClosed: () => closed, close: vi.fn() });
+    component.openSideAppointment();
+    const next = [...patientChanges.value, { id: 'new-child', doctorId: doctor.uid, name: 'Paciente', lastName: 'Nuevo' }];
+    patientChanges.next(next);
+    expect(setPatients).toHaveBeenCalledWith(next);
+    expect(setData).toHaveBeenCalledOnce();
+    closed.next(null); closed.complete();
+    setPatients.mockClear();
+    patientChanges.next([]);
+    expect(setPatients).not.toHaveBeenCalled();
+  });
+
+  it('releases the patient directory and ignores later data after the owner is invalidated', async () => {
+    await start();
+    expect(patientChanges.observed).toBe(true);
+    ownerChanges.next(null);
+    expect(patientChanges.observed).toBe(false);
+    patientChanges.next([{ id: 'late-child', doctorId: doctor.uid }]);
+    expect(component.allPatients()).toEqual([]);
+  });
+
+  it('recovers the assigned directory when the initial one-time patient read fails', async () => {
+    patients.getPatientsByDoctor.mockRejectedValueOnce(new Error('Synthetic transient patient read failure'));
+    await start();
+    expect(component.allPatients()).toEqual(patientChanges.value);
+    expect(patientChanges.observed).toBe(true);
+  });
+
+  it('clears stale patient choices and reports an actual directory listener failure', async () => {
+    await start();
+    patientChanges.error(new Error('Synthetic denied directory listener'));
+    expect(component.allPatients()).toEqual([]);
+    expect(alert.error).toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringContaining('No fue posible cargar los pacientes') }));
   });
 
   it('distinguishes a failed verification and allows a successful retry', async () => {
@@ -280,6 +338,7 @@ describe('Calendar assistant association (P06)', () => {
     fixture.destroy();
     expect(ownerChanges.observed).toBe(false);
     expect(sessions.observed).toBe(false);
+    expect(patientChanges.observed).toBe(false);
   });
 
   it('ignores a pending owner result after the view is destroyed', async () => {

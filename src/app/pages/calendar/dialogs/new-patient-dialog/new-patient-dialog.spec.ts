@@ -10,6 +10,8 @@ import { AuthService } from '../../../../core/services/auth.service';
 import { EmailService } from '../../../../core/services/email.service';
 import { ClinicEmailDeliveryError } from '../../../../core/services/email.service';
 import { Patient } from '../../../../core/models/user';
+import { Clipboard } from '@angular/cdk/clipboard';
+import { PatientAccessService } from '../../../../core/services/patient-access.service';
 
 describe('NewPatientDialog', () => {
   const basePatient = { id: 'p1', name: 'Juan', lastName: 'Pérez', email: 'juan@mail.com', otpPassword: '123456' };
@@ -24,6 +26,8 @@ describe('NewPatientDialog', () => {
     const dialogRef = { close: vi.fn() };
     const authService = { currentDoctor: { uid: 'd1', role: 'doctor' } };
     const emailService = { sendPatientAccessEmail: vi.fn().mockResolvedValue(undefined) };
+    const clipboard = { copy: vi.fn().mockReturnValue(true) };
+    const access = { read: vi.fn().mockResolvedValue({ password: 'SYN234', credentialVersion: 1, credentialEpoch: 'a'.repeat(32) }) };
 
     TestBed.configureTestingModule({
       imports: [NewPatientDialog, NoopAnimationsModule],
@@ -35,6 +39,8 @@ describe('NewPatientDialog', () => {
         { provide: AuthService, useValue: authService },
         { provide: EmailService, useValue: emailService },
         { provide: MatDialogRef, useValue: dialogRef },
+        { provide: Clipboard, useValue: clipboard },
+        { provide: PatientAccessService, useValue: access },
       ],
     });
 
@@ -43,7 +49,7 @@ describe('NewPatientDialog', () => {
     component.setPatients(patients);
     if (editData) component.setEditData(editData);
     fixture.detectChanges();
-    return { fixture, component, patientRepo, alertService, dialogRef, emailService };
+    return { fixture, component, patientRepo, alertService, dialogRef, emailService, clipboard, access };
   }
 
   it('renders form fields', () => {
@@ -51,6 +57,172 @@ describe('NewPatientDialog', () => {
     const el = fixture.nativeElement as HTMLElement;
     expect(el.querySelector('input[formcontrolname="fullName"]')).toBeTruthy();
     expect(el.querySelector('input[formcontrolname="email"]')).toBeTruthy();
+  });
+
+  it('lets the owner Doctor view and copy confirmed access data even when email fails', async () => {
+    const { fixture, component, emailService, access, clipboard } = createFixture();
+    component.form.setValue({ fullName: 'Paciente Ficticio', birthDate: '2020-01-01', email: 'family@example.test', secondaryEmail: 'secondary@example.test', fatherName: 'Tutor', motherName: 'Tutora', phone: '5555555555' });
+    emailService.sendPatientAccessEmail.mockRejectedValue(new Error('Synthetic SMTP failure'));
+    await component.save();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(access.read).toHaveBeenCalledExactlyOnceWith('created');
+    expect(fixture.nativeElement.textContent).toContain('family@example.test');
+    expect(fixture.nativeElement.textContent).toContain('secondary@example.test');
+    expect(fixture.nativeElement.textContent).toContain('SYN234');
+    fixture.nativeElement.querySelector('button[aria-label="Copiar datos de acceso del paciente"]').click();
+    expect(clipboard.copy).toHaveBeenCalledWith(expect.stringContaining('SYN234'));
+    const copied = clipboard.copy.mock.calls[0][0];
+    expect(copied).toContain(window.location.origin + '/patient-login');
+    expect(copied).toContain('family@example.test');
+    expect(copied).toContain('secondary@example.test');
+    expect(fixture.nativeElement.querySelector('code')?.textContent).not.toContain('SYN234');
+  });
+
+  it('keeps email and patient creation independent from a password-read failure and permits retry', async () => {
+    const { fixture, component, patientRepo, emailService, access } = createFixture();
+    component.form.setValue({ fullName: 'Paciente Ficticio', birthDate: '2020-01-01', email: 'family@example.test', secondaryEmail: '', fatherName: 'Tutor', motherName: 'Tutora', phone: '5555555555' });
+    emailService.sendPatientAccessEmail.mockRejectedValue(new Error('Synthetic SMTP failure'));
+    access.read.mockRejectedValueOnce(new Error('Synthetic read failure'));
+    await component.save();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('No se pudo consultar la contraseña');
+    expect(emailService.sendPatientAccessEmail).toHaveBeenCalledOnce();
+    expect(fixture.nativeElement.querySelector('button[aria-label="Copiar datos de acceso del paciente"]')?.disabled).toBe(true);
+    fixture.nativeElement.querySelector('button[aria-label="Reintentar consulta de contraseña"]').click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('SYN234');
+    expect(patientRepo.createPatient).toHaveBeenCalledOnce();
+    expect(emailService.sendPatientAccessEmail).toHaveBeenCalledOnce();
+  });
+
+  it('shows patient contact emails to assistants without requesting or copying a password', async () => {
+    const { fixture, component, emailService, access } = createFixture();
+    (TestBed.inject(AuthService) as any).currentDoctor = { uid: 'a1', role: 'assistant', createdBy: 'd1' };
+    component.embedded = true;
+    component.form.setValue({ fullName: 'Paciente Ficticio', birthDate: '2020-01-01', email: 'family@example.test', secondaryEmail: 'secondary@example.test', fatherName: 'Tutor', motherName: 'Tutora', phone: '5555555555' });
+    emailService.sendPatientAccessEmail.mockRejectedValue(new Error('Synthetic SMTP failure'));
+    await component.save();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('family@example.test');
+    expect(fixture.nativeElement.textContent).toContain('secondary@example.test');
+    expect(access.read).not.toHaveBeenCalled();
+    expect(fixture.nativeElement.textContent).not.toContain('SYN234');
+    expect(fixture.nativeElement.querySelector('button[aria-label="Copiar datos de acceso del paciente"]')).toBeNull();
+  });
+
+  it.each(['close', 'different-user'])('discards a delayed password response after %s', async action => {
+    const { fixture, component, emailService, access, clipboard } = createFixture();
+    component.form.setValue({ fullName: 'Paciente Ficticio', birthDate: '2020-01-01', email: 'family@example.test', secondaryEmail: '', fatherName: 'Tutor', motherName: 'Tutora', phone: '5555555555' });
+    emailService.sendPatientAccessEmail.mockRejectedValue(new Error('Synthetic SMTP failure'));
+    let finish!: (value: unknown) => void;
+    access.read.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    await component.save();
+    if (action === 'close') component.continueAfterCreation();
+    else (TestBed.inject(AuthService) as any).currentDoctor = { uid: 'different-doctor', role: 'doctor' };
+    finish({ password: 'LATE234', credentialVersion: 1, credentialEpoch: 'a'.repeat(32) });
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(component.accessPassword()).toBe('');
+    component.copyAccessData();
+    expect(clipboard.copy).not.toHaveBeenCalled();
+    expect(fixture.nativeElement.textContent).not.toContain('LATE234');
+  });
+
+  it('does not request credentials for a patient returned under another Doctor', async () => {
+    const { fixture, component, patientRepo, emailService, access } = createFixture();
+    component.form.setValue({ fullName: 'Paciente Ficticio', birthDate: '2020-01-01', email: 'family@example.test', secondaryEmail: '', fatherName: 'Tutor', motherName: 'Tutora', phone: '5555555555' });
+    patientRepo.createPatient.mockResolvedValueOnce({ status: 'created', patient: { id: 'foreign', doctorId: 'other', name: 'Paciente', email: 'family@example.test' } });
+    emailService.sendPatientAccessEmail.mockRejectedValue(new Error('Synthetic SMTP failure'));
+    await component.save();
+    fixture.detectChanges();
+    expect(access.read).not.toHaveBeenCalled();
+    expect(fixture.nativeElement.querySelector('button[aria-label="Copiar datos de acceso del paciente"]')).toBeNull();
+  });
+
+  it.each([['doctor', false], ['assistant', true]] as const)
+    ('keeps a copyable access link after failed email for %s (embedded: %s)', async (role, embedded) => {
+      const { fixture, component, patientRepo, emailService, dialogRef, clipboard } = createFixture();
+      (TestBed.inject(AuthService) as any).currentDoctor = role === 'doctor'
+        ? { uid: 'd1', role } : { uid: 'a1', role, createdBy: 'd1' };
+      component.embedded = embedded;
+      const saved = vi.spyOn(component.saved, 'emit');
+      expect(fixture.nativeElement.querySelector('code')).toBeNull();
+      component.form.setValue({ fullName: 'Paciente Ficticio', birthDate: '2020-01-01', email: 'family@example.test', secondaryEmail: 'secondary@example.test', fatherName: 'Tutor', motherName: 'Tutora', phone: '5555555555' });
+      emailService.sendPatientAccessEmail.mockRejectedValue(new Error('Synthetic SMTP failure'));
+      await component.save();
+      fixture.detectChanges();
+      const expectedLink = window.location.origin + '/patient-login';
+      expect(fixture.nativeElement.querySelector('code')?.textContent.trim()).toBe(expectedLink);
+      expect(fixture.nativeElement.textContent).toContain('correo principal o secundario');
+      expect(fixture.nativeElement.textContent).toContain('contraseña');
+      expect(fixture.nativeElement.textContent).toContain('no se pudo confirmar');
+      expect(dialogRef.close).not.toHaveBeenCalled();
+      expect(saved).not.toHaveBeenCalled();
+      fixture.nativeElement.querySelector('button[aria-label="Copiar enlace de acceso del paciente"]').click();
+      fixture.detectChanges();
+      expect(clipboard.copy).toHaveBeenCalledExactlyOnceWith(expectedLink);
+      expect(fixture.nativeElement.querySelector('.copy-feedback')?.textContent).toContain('Enlace copiado');
+      fixture.nativeElement.querySelector('.copy-feedback button[aria-label="Cerrar aviso"]').click();
+      fixture.detectChanges();
+      expect(fixture.nativeElement.querySelector('.copy-feedback')).toBeNull();
+      expect(fixture.nativeElement.querySelector('code')?.textContent.trim()).toBe(expectedLink);
+      await component.retryEmail();
+      expect(patientRepo.createPatient).toHaveBeenCalledOnce();
+      expect(emailService.sendPatientAccessEmail).toHaveBeenCalledTimes(2);
+      component.continueAfterCreation();
+      if (embedded) {
+        expect(saved).toHaveBeenCalledWith(expect.objectContaining({ id: 'created' }));
+        expect(dialogRef.close).not.toHaveBeenCalled();
+      } else {
+        expect(dialogRef.close).toHaveBeenCalledWith(expect.objectContaining({ id: 'created' }));
+      }
+    });
+
+  it('shows the confirmed access link while email is pending and reports a clipboard failure honestly', async () => {
+    const { fixture, component, emailService, clipboard } = createFixture();
+    component.form.setValue({ fullName: 'Paciente Ficticio', birthDate: '2020-01-01', email: 'family@example.test', secondaryEmail: '', fatherName: 'Tutor', motherName: 'Tutora', phone: '5555555555' });
+    let rejectEmail!: (error: Error) => void;
+    emailService.sendPatientAccessEmail.mockImplementationOnce(() => new Promise((_resolve, reject) => { rejectEmail = reject; }));
+    const saving = component.save();
+    await vi.waitFor(() => expect(emailService.sendPatientAccessEmail).toHaveBeenCalledOnce());
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('code')?.textContent.trim()).toBe(window.location.origin + '/patient-login');
+    expect(fixture.nativeElement.textContent).toContain('Enviando acceso');
+    clipboard.copy.mockReturnValue(false);
+    fixture.nativeElement.querySelector('button[aria-label="Copiar enlace de acceso del paciente"]').click();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('.copy-feedback')?.textContent).toContain('No se pudo copiar');
+    expect(fixture.nativeElement.querySelector('.copy-feedback')?.textContent).not.toContain('Enlace copiado');
+    rejectEmail(new Error('Synthetic SMTP failure'));
+    await saving;
+  });
+
+  it('expires modal feedback without hiding the access link', async () => {
+    vi.useFakeTimers();
+    try {
+      const { fixture, component, emailService } = createFixture();
+      component.form.setValue({ fullName: 'Paciente Ficticio', birthDate: '2020-01-01', email: 'family@example.test', secondaryEmail: '', fatherName: 'Tutor', motherName: 'Tutora', phone: '5555555555' });
+      emailService.sendPatientAccessEmail.mockRejectedValue(new Error('Synthetic SMTP failure'));
+      await component.save();
+      fixture.detectChanges();
+      fixture.nativeElement.querySelector('button[aria-label="Copiar enlace de acceso del paciente"]').click();
+      fixture.detectChanges();
+      expect(fixture.nativeElement.querySelector('.copy-feedback')).not.toBeNull();
+      vi.advanceTimersByTime(2000);
+      fixture.detectChanges();
+      expect(fixture.nativeElement.querySelector('.copy-feedback')).toBeNull();
+      expect(fixture.nativeElement.querySelector('.delivery-feedback')).not.toBeNull();
+      vi.advanceTimersByTime(3000);
+      fixture.detectChanges();
+      expect(fixture.nativeElement.querySelector('.delivery-feedback')).toBeNull();
+      expect(fixture.nativeElement.querySelector('code')?.textContent.trim()).toBe(window.location.origin + '/patient-login');
+      fixture.destroy();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('keeps the patient after a partial email failure and retries only the original delivery', async () => {
@@ -141,14 +313,17 @@ describe('NewPatientDialog', () => {
   });
 
   it('does not send access email when creating fails', async () => {
-    const { component, patientRepo, emailService } = createFixture();
+    const { component, patientRepo, emailService, fixture, clipboard } = createFixture();
     component.form.setValue({
       fullName: 'Ana López', birthDate: '2020-01-01',
       email: 'ana@mail.com', secondaryEmail: '', fatherName: 'Luis', motherName: 'María', phone: '5555555555',
     });
     (patientRepo.createPatient as any).mockRejectedValue(new Error('boom'));
     await component.save();
+    fixture.detectChanges();
     expect(emailService.sendPatientAccessEmail).not.toHaveBeenCalled();
+    expect(fixture.nativeElement.querySelector('code')).toBeNull();
+    expect(clipboard.copy).not.toHaveBeenCalled();
   });
 
   it('shows alert on duplicate email within same doctor', async () => {

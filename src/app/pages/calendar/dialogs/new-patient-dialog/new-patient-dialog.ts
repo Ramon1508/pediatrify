@@ -1,5 +1,6 @@
 import { Component, computed, inject, Input, Output, EventEmitter, ChangeDetectionStrategy, ChangeDetectorRef, signal, DestroyRef } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { Clipboard } from '@angular/cdk/clipboard';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { MatDialogModule, MatDialogRef } from '@angular/material/dialog';
 import { MatButtonModule } from '@angular/material/button';
@@ -17,6 +18,9 @@ import { Patient } from '../../../../core/models/user';
 import { normalizeEmail } from '../../../../core/utils/normalize-email';
 import { dateStringToLocalDate, dateToString } from '../../../../core/utils/date-utils';
 import { clinicTodayDate } from '../../../../core/utils/clinic-time';
+import { CopyableLink } from '../../../../shared/components/copyable-link/copyable-link';
+import { InlineAlert } from '../../../../shared/components/inline-alert/inline-alert';
+import { PatientAccessService } from '../../../../core/services/patient-access.service';
 
 interface ParentInfo {
   email: string;
@@ -47,6 +51,8 @@ interface DuplicateWarning {
     MatAutocompleteModule,
     MatDatepickerModule,
     MatProgressSpinnerModule,
+    CopyableLink,
+    InlineAlert,
   ],
 })
 export class NewPatientDialog {
@@ -55,6 +61,8 @@ export class NewPatientDialog {
   private authService = inject(AuthService);
   private alert = inject(AlertService);
   private emailService = inject(EmailService);
+  private clipboard = inject(Clipboard);
+  private patientAccess = inject(PatientAccessService);
   private cdr = inject(ChangeDetectorRef);
   private dialogRef = inject(MatDialogRef<NewPatientDialog>, { optional: true });
 
@@ -62,6 +70,13 @@ export class NewPatientDialog {
   protected readonly embeddedMode = signal(false);
   protected readonly createdPatient = signal<Patient | null>(null);
   protected readonly deliveryMessage = signal('');
+  protected readonly patientAccessLink = computed(() => this.createdPatient() ? window.location.origin + '/patient-login' : '');
+  protected readonly copyFeedback = signal<{ message: string; error: boolean } | null>(null);
+  protected readonly copyRevision = signal(0);
+  protected readonly accessPassword = signal('');
+  protected readonly accessLoading = signal(false);
+  protected readonly accessFailed = signal(false);
+  private accessRequest = 0;
   protected readonly title = computed(() => this.createdPatient() ? 'Paciente creado' : this.editingPatient() ? 'Editar paciente' : 'Añadir nuevo paciente');
   protected readonly saveLabel = computed(() => this.editingPatient() ? 'Actualizar' : 'Añadir paciente');
   private creationAttempt: { draft: string; operationId: string } | null = null;
@@ -124,7 +139,7 @@ export class NewPatientDialog {
   protected readonly continueDisabled = computed(() => this.formState().invalid || this.saving());
 
   constructor() {
-    this.destroyRef.onDestroy(() => { this.destroyed = true; });
+    this.destroyRef.onDestroy(() => { this.destroyed = true; this.clearCreatedAccess(); });
     this.form.events.pipe(takeUntilDestroyed()).subscribe(() => {
       this.formState.set({ invalid: this.form.invalid, pristine: this.form.pristine });
       this.fieldState.set(Object.fromEntries(Object.entries(this.form.controls).map(([key, control]) =>
@@ -361,6 +376,7 @@ export class NewPatientDialog {
         }
         this.createdPatient.set(result.patient);
         this.form.disable();
+        void this.loadCreatedAccess();
         await this.deliverCreatedAccess();
       }
     } catch (e: any) {
@@ -379,6 +395,7 @@ export class NewPatientDialog {
   }
 
   private complete(patient: Patient) {
+    this.clearCreatedAccess();
     if (this.embedded) {
       this.saved.emit(patient);
     } else {
@@ -409,6 +426,7 @@ export class NewPatientDialog {
       await this.emailService.sendPatientAccessEmail({ patientId: patient.id,
         creationOperationId: this.creationAttempt.operationId, operationId: this.creationAttempt.operationId });
       if (!this.isOriginalSession()) return;
+      this.deliveryMessage.set('');
       this.alert.success({ message: 'Paciente creado. Se envió el acceso a los correos guardados.', duration: 5000 });
       this.complete(patient);
     } catch (failure) {
@@ -417,8 +435,62 @@ export class NewPatientDialog {
       this.deliveryMessage.set(statuses.length ? statuses.map(item =>
         'Correo ' + (item.destination === 'primary' ? 'principal' : 'secundario') + ': ' +
         (item.sent ? 'envío confirmado.' : 'envío no confirmado.')).join(' ') :
-        'El paciente ya está creado, pero no se pudo confirmar el envío del acceso. Reintenta el envío.');
+        'El paciente ya está creado, pero no se pudo confirmar el envío del acceso. Reintenta el envío o comparte el enlace de acceso.');
     }
+  }
+
+  protected copyAccessLink(): void {
+    if (!this.isOriginalSession() || !this.patientAccessLink()) return;
+    this.copyRevision.update(value => value + 1);
+    this.copyFeedback.set(this.clipboard.copy(this.patientAccessLink())
+      ? { message: 'Enlace copiado al portapapeles', error: false }
+      : { message: 'No se pudo copiar el enlace. Selecciónalo y cópialo manualmente.', error: true });
+  }
+
+  protected canReadCreatedAccess(): boolean {
+    const actor = this.authService.currentDoctor;
+    return this.isOriginalSession() && actor?.role === 'doctor' && actor.uid === this.createdPatient()?.doctorId;
+  }
+
+  protected async loadCreatedAccess(): Promise<void> {
+    const patient = this.createdPatient();
+    if (!patient || !this.canReadCreatedAccess() || this.accessLoading()) return;
+    const request = ++this.accessRequest;
+    this.accessPassword.set('');
+    this.accessFailed.set(false);
+    this.accessLoading.set(true);
+    try {
+      const access = await this.patientAccess.read(patient.id);
+      if (request === this.accessRequest && this.canReadCreatedAccess()) this.accessPassword.set(access.password);
+    } catch {
+      if (request === this.accessRequest && this.canReadCreatedAccess()) this.accessFailed.set(true);
+    } finally {
+      if (request === this.accessRequest) this.accessLoading.set(false);
+    }
+  }
+
+  protected copyAccessData(): void {
+    const patient = this.createdPatient();
+    if (!patient || !this.canReadCreatedAccess() || !this.accessPassword() || this.accessLoading()) return;
+    const data = [
+      'Acceso a Lilcare',
+      `Paciente: ${patient.name} ${patient.lastName}`.trim(),
+      `Enlace: ${this.patientAccessLink()}`,
+      `Correo principal: ${patient.email}`,
+      ...(patient.secondaryEmail ? [`Correo secundario: ${patient.secondaryEmail}`] : []),
+      `Contraseña: ${this.accessPassword()}`,
+    ].join('\n');
+    this.copyRevision.update(value => value + 1);
+    this.copyFeedback.set(this.clipboard.copy(data)
+      ? { message: 'Datos de acceso copiados al portapapeles', error: false }
+      : { message: 'No se pudieron copiar los datos de acceso. Selecciónalos y cópialos manualmente.', error: true });
+  }
+
+  private clearCreatedAccess(): void {
+    this.accessRequest++;
+    this.accessPassword.set('');
+    this.accessLoading.set(false);
+    this.accessFailed.set(false);
   }
 
   async retryEmail(): Promise<void> {

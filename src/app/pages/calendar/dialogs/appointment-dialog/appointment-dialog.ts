@@ -154,10 +154,7 @@ export class AppointmentDialog {
     occupiedSlots?: string[];
   }) {
     this.selectedDoctorId = data.selectedDoctorId === this.currentDoctorScope() ? data.selectedDoctorId : '';
-    this.allPatients.set(this.selectedDoctorId
-      ? data.allPatients.filter((patient) => patient.doctorId === this.selectedDoctorId)
-      : []);
-    this.filteredPatients.set(this.allPatients());
+    this.setPatients(data.allPatients);
     this.editingAppointment.set(data.editingAppointment ?? null);
     this.availability.set({ byDay: data.timeSegmentsByDay ?? {}, duration: data.consultationDuration ?? 30 });
     this.existingAppointments = data.existingAppointments ?? [];
@@ -406,6 +403,15 @@ export class AppointmentDialog {
           `${p.name} ${p.lastName}`.toLowerCase().includes(term)
       ));
     }
+  }
+
+  /** Refresh directory choices without resetting the appointment or its lock. */
+  setPatients(patients: Patient[]): void {
+    this.allPatients.set(this.selectedDoctorId && this.selectedDoctorId === this.currentDoctorScope()
+      ? patients.filter(patient => patient.doctorId === this.selectedDoctorId) : []);
+    const search = this.patientSearchControl.value;
+    this.filterPatients(typeof search === 'string' ? search : '');
+    this.cdr.markForCheck();
   }
 
   onPatientSelected(patient: Patient) {

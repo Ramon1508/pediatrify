@@ -11,98 +11,144 @@
 </div>
 
 <mat-dialog-content>
-  <span class="panel-subtitle"
-    >Mediante los correos electrónicos proporcionados, se crearán el o los usuarios de consulta de
-    los padres o tutores.</span
-  >
-
-  @if (alertMsg()) {
-    <div class="new-patient-alert" role="alert">
-      {{ alertMsg() }}
-      <button type="button" class="alert-continue-btn" (click)="continueWithExisting()" [disabled]="continueDisabled()">
-        Continuar
-      </button>
-    </div>
-  }
-
-  @if (saveError()) {
-    <mat-error role="alert">{{ saveError() }}</mat-error>
-  }
-
-  @if (deliveryMessage()) {
-    <p role="status">{{ deliveryMessage() }}</p>
-  }
-
-  <form class="patient-form" [formGroup]="form">
-    <mat-form-field appearance="outline" class="full-width">
-      <mat-label>Nombre completo</mat-label>
-      <input matInput formControlName="fullName" />
-      @if (fieldErrors()['fullName']) {
-        <mat-error>Ingresa el nombre completo del paciente</mat-error>
+  @if (createdPatient(); as patient) {
+    <p>{{ patient.name }} {{ patient.lastName }}</p>
+    <app-copyable-link [link]="patientAccessLink()" label="Enlace de acceso del paciente:"
+      copyLabel="Copiar enlace de acceso del paciente" (copyRequested)="copyAccessLink()" />
+    <dl class="access-data">
+      <dt>Correo principal</dt>
+      <dd>{{ patient.email }}</dd>
+      @if (patient.secondaryEmail) {
+        <dt>Correo secundario</dt>
+        <dd>{{ patient.secondaryEmail }}</dd>
       }
-    </mat-form-field>
-
-    <mat-form-field appearance="outline" class="full-width">
-      <mat-label>Fecha de nacimiento</mat-label>
-      <input matInput [matDatepicker]="dp" formControlName="birthDate" [max]="maxBirthDate()" (click)="dp.open()" />
-      <mat-icon matSuffix (click)="dp.open()">calendar_today</mat-icon>
-      <mat-datepicker #dp></mat-datepicker>
-      @if (birthDateMaxError()) {
-        <mat-error>La fecha de nacimiento no puede ser futura</mat-error>
+      @if (canReadCreatedAccess()) {
+        <dt>Contraseña de acceso</dt>
+        <dd>
+          @if (accessLoading()) {
+            <span role="status">Consultando la contraseña…</span>
+          } @else if (accessFailed()) {
+            <span role="alert">No se pudo consultar la contraseña. Reintenta la consulta.</span>
+            <button mat-button class="btn-tertiary" type="button" aria-label="Reintentar consulta de contraseña"
+              (click)="loadCreatedAccess()">Reintentar</button>
+          } @else {
+            <span class="access-password">{{ accessPassword() }}</span>
+          }
+        </dd>
       }
-      @if (fieldErrors()['birthDate'] && !birthDateMaxError()) {
-        <mat-error>Selecciona la fecha de nacimiento</mat-error>
-      }
-    </mat-form-field>
+    </dl>
+    @if (canReadCreatedAccess()) {
+      <button mat-stroked-button class="btn-secondary w-100-mobile" type="button"
+        aria-label="Copiar datos de acceso del paciente" [disabled]="accessLoading() || !accessPassword()"
+        (click)="copyAccessData()"><mat-icon>content_copy</mat-icon>Copiar datos de acceso</button>
+    }
+    <p class="access-hint">Comparte este enlace con los padres o tutores. Para entrar, necesitan el correo principal o secundario y la contraseña de acceso del paciente.</p>
+  } @else {
+    <span class="panel-subtitle"
+      >Mediante los correos electrónicos proporcionados, se crearán el o los usuarios de consulta de
+      los padres o tutores.</span
+    >
 
-    <mat-form-field appearance="outline" class="full-width">
-      <mat-label>Correo electrónico</mat-label>
-      <input matInput type="email" formControlName="email" />
-      @if (fieldErrors()['email']) {
-        <mat-error>Ingresa un correo electrónico válido</mat-error>
-      }
-    </mat-form-field>
+    @if (alertMsg()) {
+      <div class="new-patient-alert" role="alert">
+        {{ alertMsg() }}
+        <button type="button" class="alert-continue-btn" (click)="continueWithExisting()" [disabled]="continueDisabled()">
+          Continuar
+        </button>
+      </div>
+    }
 
-    <mat-form-field appearance="outline" class="full-width">
-      <mat-label>Correo secundario (opcional)</mat-label>
-      <input matInput type="email" formControlName="secondaryEmail" />
-    </mat-form-field>
+    @if (saveError()) {
+      <mat-error role="alert">{{ saveError() }}</mat-error>
+    }
 
-    <mat-form-field appearance="outline" class="full-width">
-      <mat-label>Nombre del padre</mat-label>
-      <input matInput formControlName="fatherName" [matAutocomplete]="fatherAuto" (input)="filterFathers()" />
-      <mat-autocomplete #fatherAuto="matAutocomplete" (optionSelected)="onFatherSelected($event.option.value)">
-        @for (name of filteredFatherNames(); track name) {
-          <mat-option [value]="name">{{ name }}</mat-option>
+    <form class="patient-form" [formGroup]="form">
+      <mat-form-field appearance="outline" class="full-width">
+        <mat-label>Nombre completo</mat-label>
+        <input matInput formControlName="fullName" />
+        @if (fieldErrors()['fullName']) {
+          <mat-error>Ingresa el nombre completo del paciente</mat-error>
         }
-      </mat-autocomplete>
-      @if (fieldErrors()['fatherName']) {
-        <mat-error>Ingresa el nombre del padre</mat-error>
-      }
-    </mat-form-field>
+      </mat-form-field>
 
-    <mat-form-field appearance="outline" class="full-width">
-      <mat-label>Nombre de la madre</mat-label>
-      <input matInput formControlName="motherName" [matAutocomplete]="motherAuto" (input)="filterMothers()" />
-      <mat-autocomplete #motherAuto="matAutocomplete" (optionSelected)="onMotherSelected($event.option.value)">
-        @for (name of filteredMotherNames(); track name) {
-          <mat-option [value]="name">{{ name }}</mat-option>
+      <mat-form-field appearance="outline" class="full-width">
+        <mat-label>Fecha de nacimiento</mat-label>
+        <input matInput [matDatepicker]="dp" formControlName="birthDate" [max]="maxBirthDate()" (click)="dp.open()" />
+        <mat-icon matSuffix (click)="dp.open()">calendar_today</mat-icon>
+        <mat-datepicker #dp></mat-datepicker>
+        @if (birthDateMaxError()) {
+          <mat-error>La fecha de nacimiento no puede ser futura</mat-error>
         }
-      </mat-autocomplete>
-      @if (fieldErrors()['motherName']) {
-        <mat-error>Ingresa el nombre de la madre</mat-error>
-      }
-    </mat-form-field>
+        @if (fieldErrors()['birthDate'] && !birthDateMaxError()) {
+          <mat-error>Selecciona la fecha de nacimiento</mat-error>
+        }
+      </mat-form-field>
 
-    <mat-form-field appearance="outline" class="full-width">
-      <mat-label>Teléfono</mat-label>
-      <input matInput type="tel" formControlName="phone" />
-      @if (fieldErrors()['phone']) {
-        <mat-error>Ingresa el teléfono del paciente</mat-error>
-      }
-    </mat-form-field>
-  </form>
+      <mat-form-field appearance="outline" class="full-width">
+        <mat-label>Correo electrónico</mat-label>
+        <input matInput type="email" formControlName="email" />
+        @if (fieldErrors()['email']) {
+          <mat-error>Ingresa un correo electrónico válido</mat-error>
+        }
+      </mat-form-field>
+
+      <mat-form-field appearance="outline" class="full-width">
+        <mat-label>Correo secundario (opcional)</mat-label>
+        <input matInput type="email" formControlName="secondaryEmail" />
+      </mat-form-field>
+
+      <mat-form-field appearance="outline" class="full-width">
+        <mat-label>Nombre del padre</mat-label>
+        <input matInput formControlName="fatherName" [matAutocomplete]="fatherAuto" (input)="filterFathers()" />
+        <mat-autocomplete #fatherAuto="matAutocomplete" (optionSelected)="onFatherSelected($event.option.value)">
+          @for (name of filteredFatherNames(); track name) {
+            <mat-option [value]="name">{{ name }}</mat-option>
+          }
+        </mat-autocomplete>
+        @if (fieldErrors()['fatherName']) {
+          <mat-error>Ingresa el nombre del padre</mat-error>
+        }
+      </mat-form-field>
+
+      <mat-form-field appearance="outline" class="full-width">
+        <mat-label>Nombre de la madre</mat-label>
+        <input matInput formControlName="motherName" [matAutocomplete]="motherAuto" (input)="filterMothers()" />
+        <mat-autocomplete #motherAuto="matAutocomplete" (optionSelected)="onMotherSelected($event.option.value)">
+          @for (name of filteredMotherNames(); track name) {
+            <mat-option [value]="name">{{ name }}</mat-option>
+          }
+        </mat-autocomplete>
+        @if (fieldErrors()['motherName']) {
+          <mat-error>Ingresa el nombre de la madre</mat-error>
+        }
+      </mat-form-field>
+
+      <mat-form-field appearance="outline" class="full-width">
+        <mat-label>Teléfono</mat-label>
+        <input matInput type="tel" formControlName="phone" />
+        @if (fieldErrors()['phone']) {
+          <mat-error>Ingresa el teléfono del paciente</mat-error>
+        }
+      </mat-form-field>
+    </form>
+  }
 </mat-dialog-content>
+
+<div class="modal-feedback">
+  @if (copyFeedback(); as feedback) {
+    <app-inline-alert class="copy-feedback" [message]="feedback.message"
+      [type]="feedback.error ? 'error' : 'success'" [duration]="feedback.error ? 5000 : 2000"
+      [revision]="copyRevision()" (dismissed)="copyFeedback.set(null)" />
+  }
+  @if (deliveryMessage()) {
+    @if (saving()) {
+      <p role="status" aria-live="polite">{{ deliveryMessage() }}</p>
+    } @else {
+      <app-inline-alert class="delivery-feedback" [message]="deliveryMessage()" type="error"
+        [duration]="5000" (dismissed)="deliveryMessage.set('')" />
+    }
+  }
+</div>
 
 <mat-dialog-actions align="end">
   @if (createdPatient()) {

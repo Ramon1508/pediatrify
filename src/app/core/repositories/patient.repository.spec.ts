@@ -42,7 +42,7 @@ describe('PatientRepository scoped reads', () => {
     vi.clearAllMocks();
     TestBed.configureTestingModule({
       providers: [PatientRepository, { provide: FirebaseService, useValue: { firestore: {} } },
-        { provide: ClinicGatewayService, useValue: { principal: () => ({ role: 'doctor', doctorId: 'doctor-one' }), scope$: of({ role: 'doctor', doctorId: 'doctor-one' }) } }],
+        { provide: ClinicGatewayService, useValue: { mutate: vi.fn().mockResolvedValue(undefined), principal: () => ({ role: 'doctor', doctorId: 'doctor-one' }), scope$: of({ role: 'doctor', doctorId: 'doctor-one' }) } }],
     });
   });
 
@@ -50,6 +50,43 @@ describe('PatientRepository scoped reads', () => {
     const repo = TestBed.inject(PatientRepository);
     expect((await repo.getPatientsByDoctor('doctor-one')).map((p) => p.id)).toEqual(['own-child']);
     expect(await repo.getPatientsByDoctor('doctor-two')).toEqual([]);
+  });
+
+  it('loads the assigned doctor directory for assistants without requesting private patient documents', async () => {
+    const principal = { role: 'assistant', userId: 'assistant-test', doctorId: 'doctor-one' };
+    TestBed.overrideProvider(ClinicGatewayService, { useValue: { principal: () => principal, scope$: of(principal) } });
+    const repo = TestBed.inject(PatientRepository);
+    expect((await repo.getPatientsByDoctor('doctor-one')).map(patient => patient.id)).toEqual(['own-child']);
+    expect(fixture.getDocs).toHaveBeenCalledWith(expect.objectContaining({ collection: { name: 'patientDirectory' } }));
+    expect((await firstValueFrom(repo.watchPatientsByDoctor('doctor-one'))).map(patient => patient.id)).toEqual(['own-child']);
+    expect(fixture.onSnapshot).toHaveBeenCalledWith(expect.objectContaining({ collection: { name: 'patientDirectory' } }), expect.any(Function), expect.any(Function));
+    fixture.getDocs.mockClear(); fixture.onSnapshot.mockClear();
+    expect(await repo.getPatientsByDoctor('doctor-two')).toEqual([]);
+    expect(await repo.getPatientsByDoctor('assistant-test')).toEqual([]);
+    expect(fixture.getDocs).not.toHaveBeenCalled();
+    expect(fixture.onSnapshot).not.toHaveBeenCalled();
+  });
+
+  it('normalizes real text measurements, dates and blank optional circumference before the protected operation', async () => {
+    const repo=TestBed.inject(PatientRepository);
+    const gateway=TestBed.inject(ClinicGatewayService);
+    const patch=await repo.updatePatient('own-child',{doctorId:'untrusted-owner',birthWeight:'3.5',birthHeight:'51.2',headCircumference:'',
+      email:' FAMILY@EXAMPLE.TEST ',secondaryEmail:undefined,birthDate:new Date(2020,0,15)} as any);
+    expect(gateway.mutate).toHaveBeenCalledExactlyOnceWith('patient.update','own-child',{
+      birthWeight:3.5,birthHeight:51.2,headCircumference:null,email:'family@example.test',birthDate:'2020-01-15',
+    });
+    expect(patch).toEqual({birthWeight:3.5,birthHeight:51.2,headCircumference:null,email:'family@example.test',birthDate:'2020-01-15'});
+  });
+
+  it.each(['abc','-1','0','1e3','',null,NaN,Infinity])('rejects an invalid required measure %j instead of erasing or coercing it', async value => {
+    await expect(TestBed.inject(PatientRepository).updatePatient('own-child',{birthWeight:value} as any)).rejects.toThrow('números positivos');
+    expect(TestBed.inject(ClinicGatewayService).mutate).not.toHaveBeenCalled();
+  });
+
+  it('does not return an acknowledged local patch when protected persistence fails', async () => {
+    const gateway=TestBed.inject(ClinicGatewayService);
+    vi.mocked(gateway.mutate).mockRejectedValueOnce(new Error('persistence failed'));
+    await expect(TestBed.inject(PatientRepository).updatePatient('own-child',{birthWeight:3.5})).rejects.toThrow('persistence failed');
   });
 
   it('keeps the realtime query scoped and releases its listener', async () => {

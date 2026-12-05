@@ -41,6 +41,14 @@ const mutate = (actor, operationName, entityId, data = {}, patientId, operationI
   mutateClinicData(db, auth, header(actor), {operation: operationName, entityId, data, operationId,
     ...(patientId ? {patientId} : {})}, {...security,...(actor.startsWith('patient-')?{patientToken:claims.get(actor)}:{})});
 const read = async path => (await db.doc(path).get()).data();
+const assertMailTemplate = (html, action) => {
+  assert.ok(html.includes('https://lilcare-afdf5.web.app/images/Logo.jpg'), 'mail must use the existing Lilcare logo');
+  assert.ok(html.includes('https://lilcare-afdf5.web.app/images/Fondo.svg'), 'mail must use the existing background');
+  assert.ok(html.includes('border-bottom: 2px solid #0d6e8f'));
+  assert.ok(html.includes('Equipo Lilcare'));
+  assert.ok(html.includes(action));
+  assert.equal(/\$\{\w+\}/.test(html), false, 'all template placeholders must be resolved');
+};
 const login = async () => {
   const credential = await read('patientCredentials/p1');
   const result = await authenticateClinicPatient(db, {email: 'family@example.test', password: decryptPatientPassword(credential, encryptionSecret)},
@@ -253,11 +261,15 @@ test('Assistant-created patient mail retries only failed saved destinations, nev
   assert.equal(created.status,'created'); assert.equal('otpPassword' in created.patient,false);
   const repeated = await createClinicPatientRecord(db,auth,header('auth-s1'),input,security);
   assert.equal(repeated.patient.id,created.patient.id);
-  const sent = []; let secondaryFails = true;
-  const sender = async mail => {sent.push(mail.to); if(mail.to==='second@example.test'&&secondaryFails) throw new Error('Synthetic failure');};
+  const sent = [], messages = []; let secondaryFails = true;
+  const sender = async mail => {sent.push(mail.to); messages.push(mail); if(mail.to==='second@example.test'&&secondaryFails) throw new Error('Synthetic failure');};
   const mailInput = {kind:'patient-access',patientId:created.patient.id,creationOperationId:input.operationId,operationId:'mail-original'};
   const first = await deliverClinicEmail(db,auth,header('auth-s1'),mailInput,security,sender);
   assert.deepEqual(first,{success:false,deliveries:[{destination:'primary',sent:true},{destination:'secondary',sent:false}]});
+  assertMailTemplate(messages[0].html, 'Acceder a Lilcare');
+  assert.ok(messages[0].html.includes('https://lilcare.com.mx/patient-login'));
+  assert.ok(messages[0].html.includes('new@example.test'));
+  assert.ok(messages[0].html.includes(decryptPatientPassword(await read('patientCredentials/'+created.patient.id),encryptionSecret)));
   assert.equal(JSON.stringify(first).includes('password'),false);
   secondaryFails = false;
   const retry = await deliverClinicEmail(db,auth,header('auth-s1'),mailInput,security,sender);
@@ -266,6 +278,23 @@ test('Assistant-created patient mail retries only failed saved destinations, nev
   await assert.rejects(deliverClinicEmail(db,auth,header('auth-s2'),mailInput,security,sender),{code:'permission-denied'});
   assert.equal((await read('patientSessionStatus/'+created.patient.id)).credentialVersion,1);
 });
+for (const [inviter, role] of [['admin','doctor'], ['d1','assistant']]) {
+  test(`issued ${role} invitation mail uses the Lilcare template and preserves its protected link`, async()=>{
+    auth.getUserByEmail=async()=>{throw Object.assign(new Error('Synthetic missing account'),{code:'auth/user-not-found'});};
+    const actor={...await read('securityPrincipals/auth-'+inviter),clinicSessionId:'lease-'+inviter};
+    const created=await issueInvitation(db,auth,actor,{action:'create',name:'Invitado <Ejemplo> & prueba',
+      email:`invited-${role}@example.test`,operationId:'invite-'+role},true);
+    const sent=[];
+    const result=await deliverClinicEmail(db,auth,header('auth-'+inviter),{kind:'invitation',userId:created.userId,
+      token:created.token,operationId:'mail-'+role},{...security,now:Date.now()},async mail=>sent.push(mail));
+    assert.equal(result.success,true);
+    assert.equal(sent.length,1);
+    assertMailTemplate(sent[0].html,'Crear mi cuenta');
+    assert.ok(sent[0].html.includes('https://lilcare.com.mx/setup-profile#invitation='+created.token));
+    assert.ok(sent[0].html.includes('Invitado &lt;Ejemplo&gt; &amp; prueba'));
+    assert.equal(sent[0].html.includes('Invitado <Ejemplo>'),false);
+  });
+}
 test('identical saved primary/secondary emails produce one delivery and arbitrary addresses are rejected',async()=>{
   await db.doc('patients/p1').update({secondaryEmail:'family@example.test'});
   const sent=[]; const input={kind:'patient-access',patientId:'p1',operationId:'mail1'};
@@ -339,6 +368,7 @@ test('recovery returns the same acknowledgement for unknown and known accounts; 
   assert.deepEqual(unknown,{success:true});assert.equal(sent.length,0);
   assert.deepEqual(await requestClinicPasswordReset(db,auth,{email:' D1@EXAMPLE.TEST '},options,async mail=>sent.push(mail)),unknown);
   assert.equal(sent.length,1);assert.equal(sent[0].to,'d1@example.test');
+  assertMailTemplate(sent[0].html,'Restablecer mi contraseña');
   assert.ok(sent[0].html.includes('https://lilcare.com.mx/reset-password?oobCode='));assert.equal(sent[0].html.includes('apiKey'),false);
   await db.doc('securityPrincipals/auth-d1').update({active:false});
   assert.deepEqual(await requestClinicPasswordReset(db,auth,{email:'d1@example.test'},options,async mail=>sent.push(mail)),unknown);

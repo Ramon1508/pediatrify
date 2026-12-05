@@ -57,7 +57,8 @@ describe('Calendar', () => {
       createAppointment: vi.fn(),
       updateAppointment: vi.fn().mockResolvedValue(undefined),
     } as any;
-    const patientSpy = { getAllPatients: vi.fn(), getPatientsByDoctor: vi.fn().mockResolvedValue(mockPatients) } as any;
+    const patientSpy = { getAllPatients: vi.fn(), getPatientsByDoctor: vi.fn().mockResolvedValue(mockPatients),
+      watchPatientsByDoctor: vi.fn().mockReturnValue(of(mockPatients)) } as any;
     const userSpy = {
       getUser: vi.fn().mockResolvedValue({ uid: 'd1', role: 'doctor', profileComplete: true }),
       watchUser: vi.fn().mockReturnValue(of({ uid: 'd1', role: 'doctor', profileComplete: true })),
@@ -85,7 +86,7 @@ describe('Calendar', () => {
         { provide: CalendarFocusService, useValue: new CalendarFocusService() },
         { provide: NotificationService, useValue: { notifyAppointmentCreated: vi.fn(), notifyAppointmentCancelled: vi.fn(), notifyAppointmentRescheduled: vi.fn() } },
       ],
-    }).compileComponents();
+    }).overrideProvider(MatDialog, { useValue: dialogSpy }).compileComponents();
 
     fixture = TestBed.createComponent(Calendar);
     component = fixture.componentInstance;
@@ -173,7 +174,7 @@ describe('Calendar', () => {
     const closed = new Subject<null>();
     const instance = { setData: vi.fn(), lockPatient: vi.fn(), setOccupiedSlots: vi.fn() };
     const dialog = { open: vi.fn().mockReturnValue({ componentInstance: instance, afterClosed: () => closed, close: vi.fn() }) };
-    (component as any).dialog = dialog;
+    Object.assign(TestBed.inject(MatDialog), dialog);
     fixture.detectChanges();
     fixture.nativeElement.querySelector('.mobile-card').click();
     fixture.detectChanges();
@@ -243,7 +244,7 @@ describe('Calendar', () => {
     updates.next([active]);
     const closed = new Subject<null>();
     const instance = { setData: vi.fn(), setOccupiedSlots: vi.fn(), lockPatient: vi.fn(), hideAddPatient: { set: vi.fn() } };
-    (component as any).dialog = { open: vi.fn().mockReturnValue({ componentInstance: instance, afterClosed: () => closed, close: vi.fn() }) };
+    Object.assign(TestBed.inject(MatDialog), { open: vi.fn().mockReturnValue({ componentInstance: instance, afterClosed: () => closed, close: vi.fn() }) });
     component.openSideAppointment();
     expect(instance.setData).toHaveBeenCalledWith(expect.objectContaining({ occupiedSlots: ['2099-01-05|10:00'], patientScheduling: true }));
     updates.next([{ ...active, status: 'cancelled' }]);
@@ -258,7 +259,7 @@ describe('Calendar', () => {
     const active = mockAppointments[0];
     (component as any).allAppointments.set([active, { ...active, id: 'cancelled', status: 'cancelled' }, { ...active, id: 'disabled', disabled: true }]);
     const instance = { setData: vi.fn() };
-    (component as any).dialog = { open: vi.fn().mockReturnValue({ componentInstance: instance, afterClosed: () => of(null) }) };
+    Object.assign(TestBed.inject(MatDialog), { open: vi.fn().mockReturnValue({ componentInstance: instance, afterClosed: () => of(null) }) });
     component.openSideAppointment();
     expect(instance.setData).toHaveBeenCalledWith(expect.objectContaining({ existingAppointments: [active] }));
   });
@@ -280,7 +281,7 @@ describe('Calendar', () => {
     updates.next([own, ...otherAppointments]);
     const editor = TestBed.createComponent(AppointmentDialog).componentInstance;
     const closed = new Subject<null>();
-    (component as any).dialog = { open: vi.fn().mockReturnValue({ componentInstance: editor, afterClosed: () => closed, close: vi.fn() }) };
+    Object.assign(TestBed.inject(MatDialog), { open: vi.fn().mockReturnValue({ componentInstance: editor, afterClosed: () => closed, close: vi.fn() }) });
     const data = vi.spyOn(editor, 'setData');
     component.editAppointment(own);
     (editor as any).form.patchValue({ notes: 'Motivo ficticio actualizado' });
@@ -387,9 +388,9 @@ describe('Calendar', () => {
     vi.mocked(repo.getPatientsByDoctor).mockClear();
     vi.mocked(repo.getPatientsByDoctor).mockResolvedValue([...mockPatients, { ...mockPatients[0], id: 'new-child' }]);
     const setData = vi.fn();
-    (component as any).dialog = {
+    Object.assign(TestBed.inject(MatDialog), {
       open: vi.fn().mockReturnValue({ componentInstance: { setData }, afterClosed: () => of(null) }),
-    };
+    });
     component.openSideAppointment();
     await vi.waitFor(() => expect((component as any).allPatients()).toHaveLength(2));
     expect(repo.getPatientsByDoctor).toHaveBeenCalledWith('d1');
@@ -467,7 +468,7 @@ describe('Calendar', () => {
         afterClosed: () => of(savedSettings),
       }),
     };
-    (component as any).dialog = dialog;
+    Object.assign(TestBed.inject(MatDialog), dialog);
 
     (component as any).openSettingsDialog();
 
@@ -478,7 +479,7 @@ describe('Calendar', () => {
     expect((component as any).settingsForm.value.allowPatientScheduling).toBe(true);
   });
 
-  it('opens the existing scheduling drawer when navigation requests a new appointment', async () => {
+  it('does not open scheduling from the obsolete navigation flag', async () => {
     const setData = vi.fn();
     const dialog = {
       open: vi.fn().mockReturnValue({
@@ -486,14 +487,28 @@ describe('Calendar', () => {
         afterClosed: () => of(null),
       }),
     };
-    (component as any).dialog = dialog;
+    Object.assign(TestBed.inject(MatDialog), dialog);
     history.replaceState({ openAppointment: true }, '');
 
     await component.ngOnInit();
 
-    expect(dialog.open).toHaveBeenCalled();
-    expect(setData).toHaveBeenCalledWith(expect.objectContaining({ editingAppointment: null }));
-    expect(history.state.openAppointment).toBeUndefined();
+    expect(dialog.open).not.toHaveBeenCalled();
+    expect(setData).not.toHaveBeenCalled();
+    history.replaceState({}, '');
+  });
+
+  it('preserves the selected calendar date and time when opening in place', async () => {
+    await component.ngOnInit();
+    const instance = {setData:vi.fn(),setPrefill:vi.fn()};
+    const dialog = TestBed.inject(MatDialog);
+    vi.mocked(dialog.open).mockReturnValue({componentInstance:instance,afterClosed:()=>of(null)} as any);
+    const router = TestBed.inject(Router);
+    const navigate = vi.spyOn(router,'navigate');
+    component.openNewAppointment(new Date(2099,0,5),{hour:11,minute:30} as any);
+    expect(dialog.open).toHaveBeenCalledWith(AppointmentDialog,expect.objectContaining({panelClass:'right-panel',width:'400px'}));
+    expect(instance.setPrefill).toHaveBeenCalledExactlyOnceWith('2099-01-05','11:30');
+    expect(instance.setData).toHaveBeenCalledWith(expect.objectContaining({selectedDoctorId:'d1',editingAppointment:null}));
+    expect(navigate).not.toHaveBeenCalled();
   });
 
   it('opens appointment details and dismisses them from the backdrop without opening the scheduler', () => {

@@ -46,6 +46,16 @@ function db(id,claims={}){return env.authenticatedContext(id,{clinicSessionId:'l
 const get=(id,path,claims)=>getDoc(doc(db(id,claims),path));
 const trusted=(path,changes)=>env.withSecurityRulesDisabled(context=>updateDoc(doc(context.firestore(),path),changes));
 
+test('repair receipts cannot be read, fabricated or modified by any client role',async()=>{
+  await env.withSecurityRulesDisabled(context=>setDoc(doc(context.firestore(),'patientRepairOperations/repair-private'),
+    {patientId:'p1',doctorId:'d1',planHash:'synthetic',credentialEpoch:epoch,credentialVersion:1}));
+  for(const actor of ['auth-d1','auth-s1','auth-admin','auth-family']){
+    await assertFails(get(actor,'patientRepairOperations/repair-private'));
+    await assertFails(setDoc(doc(db(actor),'patientRepairOperations/forged-repair'),{patientId:'p1',doctorId:'d1'}));
+    await assertFails(updateDoc(doc(db(actor),'patientRepairOperations/repair-private'),{credentialVersion:2}));
+  }
+});
+
 test('email-shaped staff IDs require the exact protected binding and keep Doctor/Assistant isolation',async()=>{
   const doctorId='doctor.legacy+test@example.invalid'; const assistantId='assistant.legacy@example.invalid';
   await env.withSecurityRulesDisabled(async context=>{

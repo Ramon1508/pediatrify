@@ -17,7 +17,9 @@ describe('Verified device sessions and one-hour inactivity (P01/P17)', () => {
     else await auth.loginDoctor(' Staff@Example.Test ', 'synthetic-password');
     await vi.advanceTimersByTimeAsync(HOUR - 1); expect(auth.isAuthenticated).toBe(true);
     await vi.advanceTimersByTimeAsync(1);
-    expect(auth.session).toBeNull(); expect(signOut).toHaveBeenCalledOnce();
+    expect(auth.session).toBeNull();
+    if (role === 'patient') expect(signOut).not.toHaveBeenCalled();
+    else expect(signOut).toHaveBeenCalledOnce();
     expect(gateway.call).toHaveBeenCalledWith('touchClinicSession', { close: true });
     expect(router.navigate).toHaveBeenCalledWith([role === 'patient' ? '/patient-login' : '/login']);
     expect(sessionStorage.getItem('pediatrify_activity')).toBeNull();
@@ -59,6 +61,7 @@ describe('Verified device sessions and one-hour inactivity (P01/P17)', () => {
   });
 
   it('returns to login when Firebase signs out while a protected staff page remains open', async () => {
+    const diagnostic = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     const previousUrl = window.location.href;
     window.history.replaceState(null,'','/app/doctors');
     try {
@@ -68,6 +71,7 @@ describe('Verified device sessions and one-hour inactivity (P01/P17)', () => {
       expect(auth.session).toBeNull();
       expect(router.navigate).toHaveBeenCalledWith(['/login']);
       expect(gateway.call).not.toHaveBeenCalledWith('touchClinicSession',{close:true});
+      expect(diagnostic).toHaveBeenCalledWith('[AuthService] Cierre automático de sesión', { reason: 'firebase:auth-state-cleared' });
     } finally { window.history.replaceState(null,'',previousUrl); }
   });
 
@@ -200,12 +204,27 @@ describe('Verified device sessions and one-hour inactivity (P01/P17)', () => {
   it('Patient access uses neither Firebase sign-in, Firestore listeners nor persisted browser activity', async () => {
     const store = vi.spyOn(Storage.prototype, 'setItem');
     const { auth, gateway, firebaseAuth } = authFixture();
+    const staffIdentity = firebaseAuth.currentUser;
     await auth.loginPatient('family@example.test', 'synthetic-generated');
-    expect(auth.isPatient).toBe(true); expect(firebaseAuth.currentUser).toBeNull();
+    expect(auth.isPatient).toBe(true); expect(firebaseAuth.currentUser).toBe(staffIdentity);
+    expect(auth.currentUserUid).toBeNull();
+    expect(signOut).not.toHaveBeenCalled();
     expect(gateway.openPatient).toHaveBeenCalledOnce();
     expect(signInWithCustomToken).not.toHaveBeenCalled(); expect(onSnapshot).not.toHaveBeenCalled();
     document.dispatchEvent(new Event('click')); await flushAuth();
     expect(store).not.toHaveBeenCalled(); expect(sessionStorage.getItem('pediatrify_activity')).toBeNull();
+  });
+
+  it.each(['login', 'verification'] as const)('a failed Patient %s does not sign the Doctor out of another tab', async phase => {
+    const { auth, gateway, firebaseAuth } = authFixture();
+    const staffIdentity = firebaseAuth.currentUser;
+    const failure = { code: phase === 'login' ? 'functions/unauthenticated' : 'functions/unavailable' };
+    if (phase === 'login') gateway.call.mockRejectedValueOnce(failure);
+    else gateway.loadSession.mockRejectedValueOnce(failure);
+    await expect(auth.loginPatient('family@example.test', 'synthetic-generated')).rejects.toBe(failure);
+    expect(firebaseAuth.currentUser).toBe(staffIdentity);
+    expect(signOut).not.toHaveBeenCalled();
+    expect(auth.isAuthenticated).toBe(false);
   });
   it('reload cannot restore the Patient session from a cached browser record', async () => {
     sessionStorage.setItem('pediatrify_activity', JSON.stringify({authUid:'synthetic-auth',sessionId:'device',kind:'patient',lastActivityAt:Date.now()}));

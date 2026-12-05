@@ -8,18 +8,23 @@ import {clinicSecurityEnabled, readClinicPrincipal, trustedClinicDoctor, verifyC
 import {clinicClock, clinicDenied, clinicInvalid, clinicObject, validClinicId} from "./clinic-data";
 import {validStaffId} from "./clinic-identifiers";
 import {decryptPatientPassword, patientCredentialEncryptionKey} from "./patient-credentials";
+import {invitationEmailTemplate, patientAccessEmailTemplate} from "./clinic-email-template";
 
 type MailSender = (mail: {to: string; subject: string; html: string}) => Promise<unknown>;
 const digest = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
-const escape = (value: string) => value.replace(/[&<>"']/g, (char) => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;"}[char] as string));
 
 /** Lazy transport: loading a module or running isolated tests sends no mail.
  * @param {object} mail Validated mail for this operation.
  * @return {object} Result of the validated clinic operation.
  */
 export const sendClinicSmtp: MailSender = async (mail) => {
+  const from = (process.env.CLINIC_MAIL_FROM ?? "").trim();
+  if (from.length > 254 || !/^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$/.test(from)) {
+    throw new HttpsError("failed-precondition", "Configura un correo remitente válido para enviar los mensajes de Lilcare.");
+  }
   const transport = nodemailer.createTransport(environments.smtp);
-  const result = await transport.sendMail({from: environments.smtp.auth.user, ...mail});
+  const result = await transport.sendMail({from: {name: "Lilcare", address: from},
+    envelope: {from, to: mail.to}, to: mail.to, subject: mail.subject, html: mail.html});
   if (!result.accepted?.length || result.rejected?.length) throw new Error("delivery-not-confirmed");
 };
 
@@ -58,8 +63,10 @@ export async function deliverClinicEmail(db: Firestore, auth: Auth, authorizatio
       const recipients = [...new Set([patient.email, patient.secondaryEmail].filter(Boolean))] as string[];
       if (!recipients.length || recipients.some((email) => !credential.loginEmails?.includes(email))) throw clinicDenied();
       const password = decryptPatientPassword(credential, security.encryptionSecret);
-      return {recipients, subject: "Acceso a Lilcare", html: `<p>Acceso para ${escape(`${patient.name} ${patient.lastName}`.trim())}, consultorio de ${escape(doctor.name ?? "")}.</p><p>Contraseña: <strong>${escape(password)}</strong></p><p><a href="https://lilcare.com.mx/patient-login">Acceso paciente</a></p>`,
-        revision: credential.credentialEpoch + ":" + credential.credentialVersion};
+      return {recipients, subject: "Acceso a Lilcare", html: patientAccessEmailTemplate({
+        patientName: `${patient.name} ${patient.lastName}`.trim(), doctorName: doctor.name ?? "", emails: recipients, password,
+      }),
+      revision: credential.credentialEpoch + ":" + credential.credentialVersion};
     }
     if (!validStaffId(request.userId) || request.patientId !== undefined || request.creationOperationId !== undefined ||
         typeof request.token !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(request.token)) throw clinicDenied();
@@ -71,7 +78,8 @@ export async function deliverClinicEmail(db: Firestore, auth: Auth, authorizatio
         invitation.tokenHash !== tokenHash || invitation.expiresAt <= now || user.email !== invitation.email ||
         (await tx.get(db.doc("staffDeletionJobs/" + request.userId))).exists) throw clinicDenied();
     return {recipients: [invitation.email] as string[], subject: "Invitación a Lilcare",
-      html: `<p>${escape(invitation.name)}, ${escape(caller?.name ?? "")} te invita a Lilcare.</p><p><a href="https://lilcare.com.mx/setup-profile#invitation=${encodeURIComponent(request.token)}">Completar registro</a></p>`, revision: tokenHash};
+      html: invitationEmailTemplate({name: invitation.name, inviterName: caller?.name ?? "", role: user.role,
+        link: `https://lilcare.com.mx/setup-profile#invitation=${encodeURIComponent(request.token)}`}), revision: tokenHash};
   });
   const initial = await context();
   const results: {destination: "primary" | "secondary"; sent: boolean}[] = [];

@@ -220,9 +220,9 @@ export class EditPatientDialog {
     fullName: ['', Validators.required],
     birthDate: [null as unknown as string | Date, Validators.required],
     bloodType: ['', Validators.required],
-    birthWeight: [null as number | null, [Validators.required, Validators.pattern(/^\d+(\.\d+)?$/), greaterThanZero]],
-    birthHeight: [null as number | null, [Validators.required, Validators.pattern(/^\d+(\.\d+)?$/), greaterThanZero]],
-    headCircumference: [null as number | null, [Validators.pattern(/^\d+(\.\d+)?$/), greaterThanZero]],
+    birthWeight: [null as number | string | null, [Validators.required, Validators.pattern(/^\d+(\.\d+)?$/), greaterThanZero]],
+    birthHeight: [null as number | string | null, [Validators.required, Validators.pattern(/^\d+(\.\d+)?$/), greaterThanZero]],
+    headCircumference: [null as number | string | null, [Validators.pattern(/^\d+(\.\d+)?$/), greaterThanZero]],
     sex: [null as Sexo | null, Validators.required],
     birthMethod: ['', Validators.required],
     hasAllergies: [null as boolean | null, Validators.required],
@@ -426,10 +426,10 @@ export class EditPatientDialog {
   }
 
   private buildVaccinationRecord(): Record<string, Record<string, VaccineDose>> {
-    const record: Record<string, Record<string, VaccineDose>> = {};
+    const record = { ...this.patient()?.vaccinationRecord };
     for (const vac of VACCINES) {
       const validAges = VACCINE_AGES[vac] ?? [];
-      const ageMap: Record<string, VaccineDose> = {};
+      const ageMap: Record<string, VaccineDose> = { ...record[vac] };
       for (const age of validAges) {
         const key = makeKey(vac, age);
         const dose = this.vaccinationMap.get(key);
@@ -463,14 +463,14 @@ export class EditPatientDialog {
 
     try {
       const birthDate = dateToString(v.birthDate) || p.birthDate;
-      await this.patientRepo.updatePatient(p.id, {
+      const committed = await this.patientRepo.updatePatient(p.id, {
         doctorId: p.doctorId,
         name,
         lastName,
         birthDate,
         bloodType: v.bloodType ?? '',
-        birthWeight: v.birthWeight ?? 0,
-        birthHeight: v.birthHeight ?? 0,
+        birthWeight: v.birthWeight,
+        birthHeight: v.birthHeight,
         headCircumference: v.headCircumference ?? null,
         sex: v.sex ?? undefined,
         birthMethod: (v.birthMethod ?? '') as 'vaginal' | 'cesarean',
@@ -491,6 +491,7 @@ export class EditPatientDialog {
         referredBy: v.referredBy ?? undefined,
         vaccinationRecord: this.buildVaccinationRecord(),
       });
+      this.setPatient({ ...p, ...committed });
       this.setMode('view');
       this.saveSuccess.set('Cambios del perfil guardados.');
       setTimeout(() => { this.saveSuccess.set(''); this.cdr.markForCheck(); }, 3000);

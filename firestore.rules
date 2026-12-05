@@ -83,8 +83,7 @@ service cloud.firestore {
     }
     match /patientPortal/{patientId} { allow read, write: if false; }
     match /appointments/{id} {
-      allow read: if team(resource.data.doctorId)
-        || (signedIn() && resource.data.doctorId == principal().doctorId && family(resource.data.patientId));
+      allow read: if team(resource.data.doctorId);
     }
     match /appointmentSlots/{id} {
       allow read: if agenda(resource.data.doctorId);

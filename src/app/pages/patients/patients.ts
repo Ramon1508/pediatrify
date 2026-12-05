@@ -1,4 +1,4 @@
-import { Component, inject, signal, computed, OnInit, OnDestroy, ChangeDetectionStrategy } from '@angular/core';
+import { Component, DestroyRef, inject, signal, computed, OnInit, OnDestroy, ChangeDetectionStrategy } from '@angular/core';
 import { Router } from '@angular/router';
 import { FormControl, ReactiveFormsModule } from '@angular/forms';
 import { MatCardModule } from '@angular/material/card';
@@ -19,6 +19,7 @@ import { EmailService } from '../../core/services/email.service';
 import { PatientAccessService, PatientAccessRenewal } from '../../core/services/patient-access.service';
 import { NotificationService } from '../../core/services/notification.service';
 import { ClinicClockService } from '../../core/services/clinic-clock.service';
+import { AppointmentDialogService } from '../../shared/services/appointment-dialog.service';
 import { formatLocalDate } from '../../core/utils/date-utils';
 
 function calcAge(birthDate: unknown): string {
@@ -90,6 +91,8 @@ export class Patients implements OnInit, OnDestroy {
   private emailService = inject(EmailService);
   private notifications = inject(NotificationService);
   private readonly clock = inject(ClinicClockService);
+  private readonly appointmentDialogs = inject(AppointmentDialogService);
+  private readonly destroyRef = inject(DestroyRef);
 
   protected patients = signal<Patient[]>([]);
   protected patientsWithAge = signal<(Patient & { ageDisplay: string })[]>([]);
@@ -167,8 +170,8 @@ export class Patients implements OnInit, OnDestroy {
     for (const s of this.subs) s.unsubscribe();
   }
 
-  protected scheduleAppointment() {
-    this.router.navigate(['/app/calendar'], { state: { openAppointment: true } });
+  protected async scheduleAppointment() {
+    await this.appointmentDialogs.openForDoctor({ origin: this.destroyRef });
   }
 
   async openNewPatient() {

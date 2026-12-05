@@ -97,14 +97,17 @@ describe('InviteDoctorDialog', () => {
     expect(issue).toHaveBeenCalledTimes(1);
   });
 
-  it('SMTP failure shows failed persistent state, keeps copy and offers retry', async () => {
-    const { fixture, component, email, alert } = setup();
+  it.each(['admin', 'doctor'])('SMTP failure keeps a copyable invitation for %s and offers retry', async role => {
+    const { fixture, component, email, alert, clipboard } = setup(role);
     email.sendInvitationEmail.mockRejectedValue(new Error('Synthetic SMTP failure'));
     fill(component);
     await component.save();
     fixture.detectChanges();
     expect(component.deliveryStatus()).toBe('failed');
     expect(component.invitationLink()).toBeTruthy();
+    expect(fixture.nativeElement.querySelector('code').textContent.trim()).toBe(issued.link);
+    fixture.nativeElement.querySelector('button[aria-label="Copiar enlace de invitación"]').click();
+    expect(clipboard.copy).toHaveBeenCalledExactlyOnceWith(issued.link);
     const message = fixture.nativeElement.querySelector('.invitation-hint').textContent;
     expect(message).toContain('no se pudo confirmar');
     expect(message).not.toContain('Se envió');

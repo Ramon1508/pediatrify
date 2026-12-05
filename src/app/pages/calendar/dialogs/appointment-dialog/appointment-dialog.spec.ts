@@ -11,6 +11,7 @@ import { AlertService } from '../../../../core/services/alert.service';
 import { NotificationService } from '../../../../core/services/notification.service';
 import { AuditRepository } from '../../../../core/repositories/audit.repository';
 import { EmailService } from '../../../../core/services/email.service';
+import { PatientAccessService } from '../../../../core/services/patient-access.service';
 import { weekdayShortOf } from '../../../../core/utils/availability';
 import { clinicTodayDate } from '../../../../core/utils/clinic-time';
 import { ClinicClockService } from '../../../../core/services/clinic-clock.service';
@@ -41,6 +42,7 @@ describe('AppointmentDialog', () => {
         { provide: AuditRepository, useValue: { log: vi.fn() } },
         { provide: NotificationService, useValue: { notifyAppointmentCreated: vi.fn(), notifyAppointmentCancelled: vi.fn(), notifyAppointmentRescheduled: vi.fn() } },
         { provide: EmailService, useValue: { sendPatientAccessEmail: vi.fn().mockResolvedValue(undefined) } },
+        { provide: PatientAccessService, useValue: { read: vi.fn() } },
       ],
     }).compileComponents();
 
@@ -77,6 +79,24 @@ describe('AppointmentDialog', () => {
     expect((component as any).allPatients()).toEqual([]);
     component.openNewPatient();
     expect((component as any).showNewPatient()).toBe(false);
+  });
+
+  it('refreshes assistant patient choices while preserving the selected patient and the appointment draft', () => {
+    const auth = TestBed.inject(AuthService) as any;
+    auth.currentDoctor = { uid: 'assistant-test', role: 'assistant', createdBy: 'd1' };
+    component.setData({ selectedDoctorId: 'd1', allPatients: mockPatients });
+    const form = (component as any).form;
+    form.patchValue({ patientId: 'p1', patientSearch: 'Ana', date: new Date(2099, 0, 5), time: '10:00', notes: 'Conservar borrador' });
+    const draft = form.getRawValue();
+    const added = { ...mockPatients[0], id: 'new-child', name: 'Ana' };
+    (component as any).setPatients([...mockPatients, added, { ...added, id: 'foreign', doctorId: 'd2' }]);
+    expect((component as any).allPatients()).toEqual([...mockPatients, added]);
+    expect((component as any).filteredPatients()).toEqual([added]);
+    expect(form.getRawValue()).toEqual(draft);
+    auth.currentDoctor.createdBy = 'd2';
+    (component as any).setPatients([added]);
+    expect((component as any).allPatients()).toEqual([]);
+    expect((component as any).filteredPatients()).toEqual([]);
   });
 
   it('preserves the family selection supplied by the patient portal', () => {

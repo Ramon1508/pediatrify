@@ -5,6 +5,7 @@ import {clinicSecurityEnabled, consumePatientLoginBudget} from "./clinic-auth";
 import {defineSecret} from "firebase-functions/params";
 import {clinicClock, clinicObject} from "./clinic-data";
 import {sendClinicSmtp} from "./clinic-mail";
+import {passwordResetEmailTemplate} from "./clinic-email-template";
 
 const limiterKey = defineSecret("PATIENT_LOGIN_LIMITER_KEY");
 
@@ -52,7 +53,7 @@ export async function requestClinicPasswordReset(db: Firestore, auth: Auth, inpu
   const link = "https://lilcare.com.mx/reset-password?oobCode=" + encodeURIComponent(code);
   try {
     await send({to: email, subject: "Recuperación de acceso a Lilcare",
-      html: `<p>Recibimos una solicitud para cambiar tu contraseña.</p><p><a href="${link}">Cambiar contraseña</a></p><p>Si no solicitaste el cambio, ignora este correo.</p>`});
+      html: passwordResetEmailTemplate(link)});
   } catch {
     throw new HttpsError("unavailable", "No fue posible confirmar el envío. Intenta nuevamente.");
   }

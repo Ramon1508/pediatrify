@@ -6,7 +6,6 @@ import { MatIconModule } from '@angular/material/icon';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
-import { MatTooltipModule } from '@angular/material/tooltip';
 import { MatDividerModule } from '@angular/material/divider';
 import { Clipboard } from '@angular/cdk/clipboard';
 import { Subscription } from 'rxjs';
@@ -16,6 +15,7 @@ import { EmailService } from '../../../../core/services/email.service';
 import { AppUser, UserRole } from '../../../../core/models/user';
 import { normalizeEmail } from '../../../../core/utils/normalize-email';
 import { InlineAlert } from '../../../../shared/components/inline-alert/inline-alert';
+import { CopyableLink } from '../../../../shared/components/copyable-link/copyable-link';
 
 interface CreatedInvitation {
   readonly token: string;
@@ -37,7 +37,7 @@ type DeliveryStatus = 'idle' | 'sending' | 'sent' | 'failed';
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [ReactiveFormsModule, MatDialogModule, MatButtonModule, MatIconModule,
-    MatFormFieldModule, MatInputModule, MatProgressSpinnerModule, MatTooltipModule, MatDividerModule, InlineAlert],
+    MatFormFieldModule, MatInputModule, MatProgressSpinnerModule, MatDividerModule, InlineAlert, CopyableLink],
 })
 export class InviteDoctorDialog implements OnDestroy {
   private fb = inject(FormBuilder);
